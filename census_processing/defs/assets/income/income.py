@@ -41,7 +41,7 @@ def calculate_local_gini(df_cdf: pd.DataFrame) -> pd.Series:
 
 @dg.op
 def calculate_income(
-    context: dg.OpExecutionContext,
+    met_zone: str,
     df_survey: pd.DataFrame,
     df_census: pd.DataFrame,
     df_census_geometry: gpd.GeoDataFrame,
@@ -60,15 +60,25 @@ def calculate_income(
         .assign(gini=calculate_local_gini(df_cdf.reset_index()))
         .reset_index()
     )
-    return {"H": h, "income": out_df, "mapping_key": context.get_mapping_key()}
+    return {"cve_met": met_zone, "H": h, "income": out_df}
 
 
 @dg.graph
-def full_graph(met_zone: str, agebs_2020: None, muns_2020: None) -> dict:
-    df_census = load_census(met_zone, agebs_2020)
-    df_census_geometries = load_census_geometries(met_zone, agebs_2020)
-    df_survey = load_survey(met_zone, muns_2020)
-    return calculate_income(df_survey, df_census, df_census_geometries)
+def full_graph(
+    met_zone: str,
+    ageb_2020_census: None,
+    ageb_2020_geometry: None,
+    mun_2020_table: None,
+    geo_unit_2020_mun_table: None,
+) -> dict:
+    df_census = load_census(met_zone, ageb_2020_census)
+    df_census_geometries = load_census_geometries(met_zone, ageb_2020_geometry)
+    df_survey = load_survey(
+        met_zone,
+        mun_2020_table=mun_2020_table,
+        geo_unit_2020_mun_table=geo_unit_2020_mun_table,
+    )
+    return calculate_income(met_zone, df_survey, df_census, df_census_geometries)
 
 
 @dg.op(
@@ -78,27 +88,30 @@ def full_graph(met_zone: str, agebs_2020: None, muns_2020: None) -> dict:
     }
 )
 def concat_results(results_list: list[dict]) -> tuple[pd.DataFrame, pd.DataFrame]:
-    df_list, h_map = [], {}
-    for submap in results_list:
-        df_list.append(submap["income"])
-        h_map[submap["mapping_key"]] = submap["H"]
-
-    df_income = pd.concat(df_list, ignore_index=True)
-    df_h = (
-        pd.Series(h_map, name="H")
-        .to_frame()
-        .reset_index(names="cve_met")
-        .assign(cve_met=lambda df: df["cve_met"].str.replace("_", "."))
+    df_income = pd.concat(
+        [result["income"] for result in results_list], ignore_index=True
+    )
+    df_h = pd.DataFrame.from_records(
+        [(result["cve_met"], result["H"]) for result in results_list],
+        columns=["cve_met", "H"],
     )
     return df_income, df_h
 
 
 @dg.graph_multi_asset(
     ins={
-        "agebs_2020": dg.AssetIn(
+        "ageb_2020_census": dg.AssetIn(
             key=["census", "2020", "ageb"], dagster_type=dg.Nothing
         ),
-        "muns_2020": dg.AssetIn(key=["census", "2020", "mun"], dagster_type=dg.Nothing),
+        "ageb_2020_geometry": dg.AssetIn(
+            key=["geometry", "2020", "ageb"], dagster_type=dg.Nothing
+        ),
+        "mun_2020_table": dg.AssetIn(
+            key=["census", "2020", "mun"], dagster_type=dg.Nothing
+        ),
+        "geo_unit_2020_mun_table": dg.AssetIn(
+            key=["geo_unit", "2020", "mun"], dagster_type=dg.Nothing
+        ),
         "metropoli_2020": dg.AssetIn(
             key=["metropoli", "2020"], dagster_type=dg.Nothing
         ),
@@ -122,12 +135,22 @@ def concat_results(results_list: list[dict]) -> tuple[pd.DataFrame, pd.DataFrame
     group_name="staging/income",
 )
 def income(
-    agebs_2020: None, muns_2020: None, metropoli_2020: None
+    ageb_2020_census: None,
+    ageb_2020_geometry: None,
+    mun_2020_table: None,
+    geo_unit_2020_mun_table: None,
+    metropoli_2020: None,
 ) -> dict[str, pd.DataFrame]:
     met_zones = get_met_zones(metropoli_2020)
     df_income, df_h = concat_results(
         met_zones.map(
-            lambda met_zone: full_graph(met_zone, agebs_2020, muns_2020)
+            lambda met_zone: full_graph(
+                met_zone,
+                ageb_2020_census,
+                ageb_2020_geometry,
+                mun_2020_table,
+                geo_unit_2020_mun_table,
+            )
         ).collect()
     )
     return {

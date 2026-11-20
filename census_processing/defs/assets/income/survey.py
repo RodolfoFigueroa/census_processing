@@ -17,7 +17,8 @@ def fix_folioviv(s: pd.Series) -> pd.Series:
 @dg.op(
     ins={
         "met_zone": dg.In(dagster_type=str),
-        "muns_2020": dg.In(dagster_type=dg.Nothing),
+        "mun_2020_table": dg.In(dagster_type=dg.Nothing),
+        "geo_unit_2020_mun_table": dg.In(dagster_type=dg.Nothing),
     }
 )
 def get_muns_from_zone(
@@ -27,7 +28,9 @@ def get_muns_from_zone(
     with postgres_resource.connect() as conn:
         df = pd.read_sql(
             """
-            SELECT cvegeo FROM census_2020_mun
+            SELECT census_2020_mun.cvegeo FROM census_2020_mun
+            INNER JOIN geo_unit_2020_mun
+                USING (cvegeo)
             WHERE cve_met = %(zone)s
             """,
             conn,
@@ -228,8 +231,14 @@ def merge_dfs(
 
 
 @dg.graph
-def load_survey(met_zone: str, muns_2020: None) -> pd.DataFrame:
-    muns = get_muns_from_zone(met_zone, muns_2020)
+def load_survey(
+    met_zone: str, mun_2020_table: None, geo_unit_2020_mun_table: None
+) -> pd.DataFrame:
+    muns = get_muns_from_zone(
+        met_zone,
+        mun_2020_table=mun_2020_table,
+        geo_unit_2020_mun_table=geo_unit_2020_mun_table,
+    )
 
     enigh_census_map = extract_enigh_census()
 
