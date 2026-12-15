@@ -1,0 +1,769 @@
+version: 2
+
+models:
+  - name: sep_formato_911
+    description: >
+      SEP Formato 911 reports for preschool, primary and secondary education in
+      I2425 and I2526. Each CCT can report multiple levels and shifts per period.
+      All counts and locality codes are as reported, regardless of catalogue coverage.
+    config:
+      pre_hook: "{{ log_formato_911_selection() }}"
+      meta:
+        dagster:
+          asset_key: ["education", "formato_911"]
+          group: education
+    constraints:
+      - type: primary_key
+        columns: [periodo, clavecct, nivel, turno]
+    columns:
+      - name: entidad
+        data_type: text
+        description: "ENTIDAD — CLAVE DE LA ENTIDAD"
+      - name: n_entidad
+        data_type: text
+        description: "N_ENTIDAD — NOMBRE DE LA ENTIDAD"
+      - name: municipio
+        data_type: text
+        description: "MUNICIPIO — CLAVE DEL MUNICIPIO"
+      - name: n_municipi
+        data_type: text
+        description: "N_MUNICIPI — NOMBRE DEL MUNICIPIO"
+      - name: localidad
+        data_type: text
+        description: "LOCALIDAD — CLAVE DE LA LOCALIDAD"
+      - name: n_localidad
+        data_type: text
+        description: "N_LOCALIDAD — NOMBRE DE LA LOCALIDAD"
+      - name: domicilio
+        data_type: text
+        description: "DOMICILIO — DIRECCION DEL CENTRO DE TRABAJO"
+      - name: clavecct
+        data_type: text
+        description: "CLAVECCT — CLAVE DEL CCT"
+      - name: n_cct
+        data_type: text
+        description: "N_CCT — NOMBRE DEL CCT"
+      - name: turno
+        data_type: text
+        description: "TURNO — CLAVE DEL TURNO"
+      - name: n_turno
+        data_type: text
+        description: "N_TURNO — NOMBRE DEL TURNO"
+      - name: tipo
+        data_type: text
+        description: "TIPO — TIPO EDUCATIVO"
+      - name: nivel
+        data_type: text
+        description: "NIVEL — CLAVE DEL NIVEL"
+      - name: subnivel
+        data_type: text
+        description: "SUBNIVEL — NOMBRE DEL NIVEL"
+      - name: c_caracterizan2
+        data_type: text
+        description: "C_CARACTERIZAN2 — TIPO DE CARACTERISTICA DEL CENTRO DE TRABAJO"
+      - name: control
+        data_type: text
+        description: "CONTROL — DESCRIPCION DE PUBLICO O PRIVADO"
+      - name: subcontrol
+        data_type: text
+        description: "SUBCONTROL — NOMBRE DEL SOSTENIMIENTO"
+      - name: periodo
+        data_type: text
+        description: "PERIODO — CLAVE DEL PERIODO"
+      - name: insc_t
+        data_type: integer
+        description: "INSC_T — INSCRIPCION TOTAL"
+      - name: hom_t
+        data_type: integer
+        description: "HOM_T — TOTAL DE HOMBRES"
+      - name: muj_t
+        data_type: integer
+        description: "MUJ_T — TOTAL DE MUJERES"
+      - name: insc_1
+        data_type: integer
+        description: "INSC_1 — INSCRIPCION DE PRIMERO"
+      - name: hom_1
+        data_type: integer
+        description: "HOM_1 — HOMBRES DE PRIMERO"
+      - name: muj_1
+        data_type: integer
+        description: "MUJ_1 — MUJERES DE PRIMERO"
+      - name: insc_2
+        data_type: integer
+        description: "INSC_2 — INSCRIPCION DE SEGUNDO"
+      - name: hom_2
+        data_type: integer
+        description: "HOM_2 — HOMBRES DE SEGUNDO"
+      - name: muj_2
+        data_type: integer
+        description: "MUJ_2 — MUJERES DE SEGUNDO"
+      - name: insc_3
+        data_type: integer
+        description: "INSC_3 — INSCRIPCION DE TERCERO"
+      - name: hom_3
+        data_type: integer
+        description: "HOM_3 — HOMBRES DE TERCERO"
+      - name: muj_3
+        data_type: integer
+        description: "MUJ_3 — MUJERES DE TERCERO"
+      - name: insc_4
+        data_type: integer
+        description: "INSC_4 — INSCRIPCION DE CUARTO"
+      - name: hom_4
+        data_type: integer
+        description: "HOM_4 — HOMBRES DE CUARTO"
+      - name: muj_4
+        data_type: integer
+        description: "MUJ_4 — MUJERES DE CUARTO"
+      - name: insc_5
+        data_type: integer
+        description: "INSC_5 — INSCRIPCION DE QUINTO"
+      - name: hom_5
+        data_type: integer
+        description: "HOM_5 — HOMBRES DE QUINTO"
+      - name: muj_5
+        data_type: integer
+        description: "MUJ_5 — MUJERES DE QUINTO"
+      - name: insc_6
+        data_type: integer
+        description: "INSC_6 — INSCRIPCION DE SEXTO"
+      - name: hom_6
+        data_type: integer
+        description: "HOM_6 — HOMBRES DE SEXTO"
+      - name: muj_6
+        data_type: integer
+        description: "MUJ_6 — MUJERES DE SEXTO"
+      - name: t_doc_p_h
+        data_type: integer
+        description: "T_DOC_P_H — TOTAL DE PERSONAL DOCENTE DE PUBLICACION HOMBRES"
+      - name: t_doc_p_m
+        data_type: integer
+        description: "T_DOC_P_M — TOTAL DE PERSONAL DOCENTE DE PUBLICACION MUJERES"
+      - name: tot_doc_p
+        data_type: integer
+        description: "TOT_DOC_P — TOTAL DE PERSONAL DOCENTE DE PUBLICACION"
+      - name: puericul_h
+        data_type: integer
+        description: "PUERICUL_H — PUERICULTORES HOMBRES"
+      - name: puericul_m
+        data_type: integer
+        description: "PUERICUL_M — PUERICULTORES MUJERES"
+      - name: tot_puericul
+        data_type: integer
+        description: "TOT_PUERICUL — TOTAL DE PUERICULTORES"
+      - name: asi_edu_h
+        data_type: integer
+        description: "ASI_EDU_H — ASISTENTE EDUCATIVO HOMBRES"
+      - name: asi_edu_m
+        data_type: integer
+        description: "ASI_EDU_M — ASISTENTE EDUCATIVO MUJERES"
+      - name: tot_asi_edu
+        data_type: integer
+        description: "TOT_ASI_EDU — TOTAL DE ASISTENTE EDUCATIVO"
+      - name: dirc_cg_h
+        data_type: integer
+        description: "DIRC_CG_H — DIRECTIVO CON GRUPO HOMBRES"
+      - name: dirc_cg_m
+        data_type: integer
+        description: "DIRC_CG_M — DIRECTIVO CON GRUPO MUJERES"
+      - name: tot_dcg
+        data_type: integer
+        description: "TOT_DCG — TOTAL DE DIRECTIVO CON GRUPO"
+      - name: dirc_sg_h
+        data_type: integer
+        description: "DIRC_SG_H — DIRECTIVO SIN GRUPO HOMBRES"
+      - name: dirc_sg_m
+        data_type: integer
+        description: "DIRC_SG_M — DIRECTIVO SIN GRUPO MUJERES"
+      - name: tot_dsg
+        data_type: integer
+        description: "TOT_DSG — TOTAL DE DIRECTIVO SIN GRUPO"
+      - name: sub_ge_h
+        data_type: integer
+        description: "SUB_GE_H — SUBDIRECTOR DE GESTION ESCOLAR HOMBRES"
+      - name: sub_ge_m
+        data_type: integer
+        description: "SUB_GE_M — SUBDIRECTOR DE GESTION ESCOLAR MUJERES"
+      - name: tot_subge
+        data_type: integer
+        description: "TOT_SUBGE — TOTAL DE SUBDIRECTOR DE GESTION ESCOLAR"
+      - name: sub_aca_h
+        data_type: integer
+        description: "SUB_ACA_H — SUBDIRECTOR ACADEMICO HOMBRES"
+      - name: sub_aca_m
+        data_type: integer
+        description: "SUB_ACA_M — SUBDIRECTOR ACADEMICO MUJERES"
+      - name: tot_subaca
+        data_type: integer
+        description: "TOT_SUBACA — TOTAL DE SUBDIRECTOR ACADEMICO"
+      - name: docente_h
+        data_type: integer
+        description: "DOCENTE_H — PERSONAL DOCENTE HOMBRES"
+      - name: docente_m
+        data_type: integer
+        description: "DOCENTE_M — PERSONAL DOCENTE MUJERES"
+      - name: tot_doc
+        data_type: integer
+        description: "TOT_DOC — TOTAL DE DOCENTE"
+      - name: tutores_h
+        data_type: integer
+        description: "TUTORES_H — TUTORES HOMBRES"
+      - name: tutores_m
+        data_type: integer
+        description: "TUTORES_M — TUTORES MUJERES"
+      - name: tot_tutor
+        data_type: integer
+        description: "TOT_TUTOR — TOTAL DE TUTORES"
+      - name: d_espfi_h
+        data_type: integer
+        description: "D_ESPFI_H — DOCENTE ESPECIAL DE FISICA HOMBRES"
+      - name: d_espfi_m
+        data_type: integer
+        description: "D_ESPFI_M — DOCENTE ESPECIAL DE FISICA MUJERES"
+      - name: tot_espfi
+        data_type: integer
+        description: "TOT_ESPFI — TOTAL DE DOCENTE ESPECIAL DE FISICA"
+      - name: d_espar_h
+        data_type: integer
+        description: "D_ESPAR_H — DOCENTE ESPECIAL DE ARTISTICAS HOMBRES"
+      - name: d_espar_m
+        data_type: integer
+        description: "D_ESPAR_M — DOCENTE ESPECIAL DE ARTISTICAS MUJERES"
+      - name: tot_espar
+        data_type: integer
+        description: "TOT_ESPAR — TOTAL DE DOCENTE ESPECIAL DE ARTISTICAS"
+      - name: d_espte_h
+        data_type: integer
+        description: "D_ESPTE_H — DOCENTE ESPECIAL DE TECNOLOGICAS HOMBRES"
+      - name: d_espte_m
+        data_type: integer
+        description: "D_ESPTE_M — DOCENTE ESPECIAL DE TECNOLOGICAS MUJERES"
+      - name: tot_espte
+        data_type: integer
+        description: "TOT_ESPTE — TOTAL DE DOCENTE ESPECIAL DE TECNOLOGICAS"
+      - name: d_espid_h
+        data_type: integer
+        description: "D_ESPID_H — DOCENTE ESPECIAL DE IDIOMAS HOMBRES"
+      - name: d_espid_m
+        data_type: integer
+        description: "D_ESPID_M — DOCENTE ESPECIAL DE IDIOMAS MUJERES"
+      - name: tot_espid
+        data_type: integer
+        description: "TOT_ESPID — TOTAL DE DOCENTE ESPECIAL DE IDIOMAS"
+      - name: d_promo_h
+        data_type: integer
+        description: "D_PROMO_H — DOCENTE PROMOTOR HOMBRES"
+      - name: d_promo_m
+        data_type: integer
+        description: "D_PROMO_M — DOCENTE PROMOTOR MUJERES"
+      - name: tot_promo
+        data_type: integer
+        description: "TOT_PROMO — TOTAL DE DOCENTE PROMOTOR"
+      - name: paradoc_h
+        data_type: integer
+        description: "PARADOC_H — PARADOCENTE HOMBRES"
+      - name: paradoc_m
+        data_type: integer
+        description: "PARADOC_M — PARADOCENTE MUJERES"
+      - name: tot_paradoc
+        data_type: integer
+        description: "TOT_PARADOC — TOTAL PARADOCENTE"
+      - name: per_adm_h
+        data_type: integer
+        description: "PER_ADM_H — PERSONAL ADMINISTRATIVO HOMBRES"
+      - name: per_adm_m
+        data_type: integer
+        description: "PER_ADM_M — PERSONAL ADMINISTRATIVO MUJERES"
+      - name: tot_pradm
+        data_type: integer
+        description: "TOT_PRADM — TOTAL DE PERSONAL ADMINISTRATIVO"
+      - name: tot_per
+        data_type: integer
+        description: "TOT_PER — TOTAL DE PERSONAL"
+      - name: escuelas
+        data_type: integer
+        description: "ESCUELAS — TOTAL DE ESCUELAS"
+      - name: gpos_t
+        data_type: integer
+        description: "GPOS_T — TOTAL DE GRUPOS"
+      - name: gpos_1
+        data_type: integer
+        description: "GPOS_1 — GRUPOS DE PRIMERO"
+      - name: gpos_2
+        data_type: integer
+        description: "GPOS_2 — GRUPOS DE SEGUNDO"
+      - name: gpos_3
+        data_type: integer
+        description: "GPOS_3 — GRUPOS DE TERCERO"
+      - name: gpos_4
+        data_type: integer
+        description: "GPOS_4 — GRUPOS DE CUARTO"
+      - name: gpos_5
+        data_type: integer
+        description: "GPOS_5 — GRUPOS DE QUINTO"
+      - name: gpos_6
+        data_type: integer
+        description: "GPOS_6 — GRUPOS DE SEXTO"
+      - name: gpos_mg
+        data_type: integer
+        description: "GPOS_MG — GRUPOS MULTIGRADO"
+      - name: ins_t
+        data_type: integer
+        description: "INS_T — INSCRIPCION TOTAL"
+      - name: ing_t
+        data_type: integer
+        description: "ING_T — NUEVO INGRESO  TOTAL"
+      - name: rei_t
+        data_type: integer
+        description: "REI_T — REINGRESO  TOTAL"
+      - name: ins_1
+        data_type: integer
+        description: "INS_1 — INSCRPCION DE PRIMERO"
+      - name: ing_1
+        data_type: integer
+        description: "ING_1 — NUEVO INGRESO DE PRIMERO"
+      - name: rei_1
+        data_type: integer
+        description: "REI_1 — REINGRESO DE PRIMERO"
+      - name: ins_2
+        data_type: integer
+        description: "INS_2 — INSCRIPCION DE SEGUNDO"
+      - name: ing_2
+        data_type: integer
+        description: "ING_2 — NUEVO INGRESO DE SEGUNDO"
+      - name: rei_2
+        data_type: integer
+        description: "REI_2 — REINGRESO DE SEGUNDO"
+      - name: ins_3
+        data_type: integer
+        description: "INS_3 — INSCRIPCION DE TERCERO"
+      - name: ing_3
+        data_type: integer
+        description: "ING_3 — NUEVO INGRESO DE TERCERO"
+      - name: rei_3
+        data_type: integer
+        description: "REI_3 — REINGRESO DE TERCERO"
+      - name: ins_4
+        data_type: integer
+        description: "INS_4 — INSCRIPCION DE CUARTO"
+      - name: ing_4
+        data_type: integer
+        description: "ING_4 — NUEVO INGRESO DE CUARTO"
+      - name: rei_4
+        data_type: integer
+        description: "REI_4 — REINGRESO DE CUARTO"
+      - name: ins_5
+        data_type: integer
+        description: "INS_5 — INSCRIPCION DE QUINTO"
+      - name: ing_5
+        data_type: integer
+        description: "ING_5 — NUEVO INGRESO DE QUINTO"
+      - name: rei_5
+        data_type: integer
+        description: "REI_5 — REINGRESO DE QUINTO"
+      - name: ins_6
+        data_type: integer
+        description: "INS_6 — INSCRIPCION DE SEXTO"
+      - name: ing_6
+        data_type: integer
+        description: "ING_6 — NUEVO INGRESO DE SEXTO"
+      - name: rei_6
+        data_type: integer
+        description: "REI_6 — REINGRESO DE SEXTO"
+      - name: aula_aexi
+        data_type: integer
+        description: "AULA_AEXI — AULAS EN EXISTENCIA"
+      - name: aula_u_1
+        data_type: integer
+        description: "AULA_U_1 — AULAS EN USO DE PRIMERO"
+      - name: aula_u_2
+        data_type: integer
+        description: "AULA_U_2 — AULAS EN USO DE SEGUNDO"
+      - name: aula_u_3
+        data_type: integer
+        description: "AULA_U_3 — AULAS EN USO DE TERCERO"
+      - name: aula_u_4
+        data_type: integer
+        description: "AULA_U_4 — AULAS EN USO DE CUARTO"
+      - name: aula_u_5
+        data_type: integer
+        description: "AULA_U_5 — AULAS EN USO DE QUINTO"
+      - name: aula_u_6
+        data_type: integer
+        description: "AULA_U_6 — AULAS EN USO DE SEXTO"
+      - name: aula_u_mg
+        data_type: integer
+        description: "AULA_U_MG — AULAS EN USO MAS DE UN GRADO"
+      - name: aula_u_t
+        data_type: integer
+        description: "AULA_U_T — TOTAL DE AULAS EN USO"
+      - name: aula_a_1
+        data_type: integer
+        description: "AULA_A_1 — AULAS ADAPTADAS DE PRIMERO"
+      - name: aula_a_2
+        data_type: integer
+        description: "AULA_A_2 — AULAS ADAPTADAS DE SEGUNDO"
+      - name: aula_a_3
+        data_type: integer
+        description: "AULA_A_3 — AULAS ADAPTADAS DE TERCERO"
+      - name: aula_a_4
+        data_type: integer
+        description: "AULA_A_4 — AULAS ADAPTADAS DE CUARTO"
+      - name: aula_a_5
+        data_type: integer
+        description: "AULA_A_5 — AULAS ADAPTADAS DE QUINTO"
+      - name: aula_a_6
+        data_type: integer
+        description: "AULA_A_6 — AULAS ADAPTADAS DE SEXTO"
+      - name: aula_a_mg
+        data_type: integer
+        description: "AULA_A_MG — AULAS ADAPTADAS DE MAS DE UN GRADO"
+      - name: aula_a_t
+        data_type: integer
+        description: "AULA_A_T — TOTAL DE AULAS ADAPTADAS"
+      - name: taller
+        data_type: integer
+        description: "TALLER — TALLERES"
+      - name: laborat
+        data_type: integer
+        description: "LABORAT — LABORATORIOS"
+      - name: cubiculo_e
+        data_type: integer
+        description: "CUBICULO_E — CUBICULOS EXISTENTES"
+      - name: cubiculo_u
+        data_type: integer
+        description: "CUBICULO_U — CUBICULOS EN USO"
+      - name: taller_u
+        data_type: integer
+        description: "TALLER_U — TALLERES EN USO"
+      - name: egre_hom
+        data_type: integer
+        description: "EGRE_HOM — EGRESADOS HOMBRES (Corresponden a Fin de curso del ciclo anterior)"
+      - name: egre_muj
+        data_type: integer
+        description: "EGRE_MUJ — EGRESADOS MUJERES (Corresponden a Fin de curso del ciclo anterior)"
+      - name: egre_tot
+        data_type: integer
+        description: "EGRE_TOT — EGRESADOS TOTAL (Corresponden a Fin de curso del ciclo anterior)"
+      - name: regu_hom
+        data_type: integer
+        description: "REGU_HOM — REGULARIZADOS HOMBRES (Corresponden a Fin de curso del ciclo anterior)"
+      - name: regu_muj
+        data_type: integer
+        description: "REGU_MUJ — REGULARIZADOS MUJERES (Corresponden a Fin de curso del ciclo anterior)"
+      - name: regu_tot
+        data_type: integer
+        description: "REGU_TOT — REGULARIZADOS TOTAL (Corresponden a Fin de curso del ciclo anterior)"
+      - name: doc_1
+        data_type: integer
+        description: "DOC_1 — DOCENTES DE PRIMERO"
+      - name: doc_2
+        data_type: integer
+        description: "DOC_2 — DOCENTES DE SEGUNDO"
+      - name: doc_3
+        data_type: integer
+        description: "DOC_3 — DOCENTES DE TERCERO"
+      - name: doc_4
+        data_type: integer
+        description: "DOC_4 — DOCENTES DE CUARTO"
+      - name: doc_5
+        data_type: integer
+        description: "DOC_5 — DOCENTES DE QUINTO"
+      - name: doc_6
+        data_type: integer
+        description: "DOC_6 — DOCENTES DE SEXTO"
+      - name: doc_mg
+        data_type: integer
+        description: "DOC_MG — DOCENTES MAS DE UN GRADO"
+      - name: doc_tot
+        data_type: integer
+        description: "DOC_TOT — TOTAL DE DOCENTES POR GRADO"
+      - name: tipo_org_docente
+        data_type: text
+        description: "TIPO_ORG_DOCENTE — TIPO DE ORGANIZACIÓN DOCENTE"
+      - name: tipo_org_alumnos
+        data_type: text
+        description: "TIPO_ORG_ALUMNOS — TIPO DE ORGANIZACIÓN ALUMNOS"
+
+  - name: sep_centros_trabajo
+    description: >
+      One SEP catalogue entry per edition and CCT for preschool, primary or
+      secondary services, or for a CCT reporting in the paired Formato 911
+      period (2024 with I2425, 2025 with I2526). An edition does not establish
+      the effective date of an address or whether a centre was operating.
+      SEP does not specify a datum. We assume WGS 84 (EPSG:4326) for longitude
+      and latitude in these editions and project plausible pairs to EPSG:6372.
+      Fields absent from the 2025 edition remain null.
+    config:
+      post_hook: "{{ log_centros_trabajo_exclusions() }}"
+      meta:
+        spatial: true
+        dagster:
+          asset_key: ["education", "centros_trabajo"]
+          group: education
+    constraints:
+      - type: primary_key
+        columns: [catalogue_year, cv_cct]
+      - type: check
+        expression: >-
+          geometry is null or (
+            ST_GeometryType(geometry) = 'ST_Point'
+            and not ST_IsEmpty(geometry)
+            and ST_SRID(geometry) = 6372
+          )
+    columns:
+      - name: cv_cct
+        data_type: text
+        description: Centro de Trabajo identifier (CCT) as published by SEP.
+      - name: c_nombre
+        data_type: text
+        description: Registered name of the centre.
+      - name: cv_tipo
+        data_type: text
+        description: Centre type code.
+      - name: c_tipo
+        data_type: text
+        description: Centre type.
+      - name: cv_administrativa
+        data_type: text
+        description: Administrative unit code.
+      - name: c_administrativa
+        data_type: text
+        description: Administrative unit.
+      - name: cv_estatus
+        data_type: text
+        description: Status code.
+      - name: c_estatus
+        data_type: text
+        description: Catalogue status for this edition.
+      - name: f_fundacion
+        data_type: text
+        description: Foundation date as published.
+      - name: alta_sistema
+        data_type: text
+        description: Registration date as published.
+      - name: cambio
+        data_type: text
+        description: Change date as published.
+      - name: clausura
+        data_type: text
+        description: Closure date as published.
+      - name: reapertura
+        data_type: text
+        description: Reopening date as published.
+      - name: reapertura_con_cambio
+        data_type: text
+        description: Reopening with changes date as published.
+      - name: inmueble_c_vialidad_principal
+        data_type: text
+        description: Main street.
+      - name: inmueble_c_vialidad_derecha
+        data_type: text
+        description: Street to the right.
+      - name: inmueble_c_vialidad_izquierda
+        data_type: text
+        description: Street to the left.
+      - name: inmueble_c_vialidad_posterior
+        data_type: text
+        description: Street to the rear.
+      - name: inmueble_n_extnum
+        data_type: text
+        description: Exterior number.
+      - name: inmueble_c_extalf
+        data_type: text
+        description: Exterior number suffix.
+      - name: inmueble_n_intnum
+        data_type: text
+        description: Interior number.
+      - name: inmueble_c_intalf
+        data_type: text
+        description: Interior number suffix.
+      - name: inmueble_cv_ent
+        data_type: text
+        description: State code.
+      - name: inmueble_c_nom_ent
+        data_type: text
+        description: State name.
+      - name: inmueble_cv_mun
+        data_type: text
+        description: Municipality code.
+      - name: inmueble_c_nom_mun
+        data_type: text
+        description: Municipality name.
+      - name: inmueble_cv_loc
+        data_type: text
+        description: Locality code.
+      - name: inmueble_c_nom_loc
+        data_type: text
+        description: Locality name.
+      - name: inmueble_cv_ambito
+        data_type: text
+        description: Area classification code.
+      - name: inmueble_c_nom_ambito
+        data_type: text
+        description: Area classification.
+      - name: inmueble_cv_tipo_asen
+        data_type: text
+        description: Settlement type code.
+      - name: inmueble_c_tipo_asen
+        data_type: text
+        description: Settlement type.
+      - name: inmueble_cv_asen
+        data_type: text
+        description: Settlement code.
+      - name: inmueble_c_nom_asen
+        data_type: text
+        description: Settlement name.
+      - name: inmueble_cv_codigo_postal
+        data_type: text
+        description: Postal code as published.
+      - name: inmueble_c_desc_ubicacion
+        data_type: text
+        description: Additional location description.
+      - name: latitud
+        data_type: text
+        description: Raw latitude in degrees (INMUEBLE_LATITUD in 2025).
+      - name: longitud
+        data_type: text
+        description: Raw longitude in degrees (INMUEBLE_LONGITUD in 2025).
+      - name: sostenimiento_cv_control
+        data_type: text
+        description: Funding control code.
+      - name: sostenimiento_c_control
+        data_type: text
+        description: Funding control category.
+      - name: sostenimiento_cv_subcontrol
+        data_type: text
+        description: Funding subcontrol code.
+      - name: sostenimiento_c_subcontrol
+        data_type: text
+        description: Funding subcontrol category.
+      - name: sostenimiento_cv_dependencian1
+        data_type: text
+        description: Funding authority code at level 1.
+      - name: sostenimiento_c_dependencian1
+        data_type: text
+        description: Funding authority name at level 1.
+      - name: sostenimiento_cv_dependencian2
+        data_type: text
+        description: Funding authority code at level 2.
+      - name: sostenimiento_c_dependencian2
+        data_type: text
+        description: Funding authority name at level 2.
+      - name: sostenimiento_cv_dependencian3
+        data_type: text
+        description: Funding authority code at level 3.
+      - name: sostenimiento_c_dependencian3
+        data_type: text
+        description: Funding authority name at level 3.
+      - name: sostenimiento_cv_dependencian4
+        data_type: text
+        description: Funding authority code at level 4.
+      - name: sostenimiento_c_dependencian4
+        data_type: text
+        description: Funding authority name at level 4.
+      - name: sostenimiento_cv_dependencian5
+        data_type: text
+        description: Funding authority code at level 5.
+      - name: sostenimiento_c_dependencian5
+        data_type: text
+        description: Funding authority name at level 5.
+      - name: sostenimiento_cv_servicio
+        data_type: text
+        description: Funding service code.
+      - name: sostenimiento_c_servicio
+        data_type: text
+        description: Funding service.
+      - name: depoperativa_cv_dependencian1
+        data_type: text
+        description: Operating authority code at level 1.
+      - name: depoperativa_c_dependencian1
+        data_type: text
+        description: Operating authority name at level 1.
+      - name: depoperativa_cv_dependencian2
+        data_type: text
+        description: Operating authority code at level 2.
+      - name: depoperativa_c_dependencian2
+        data_type: text
+        description: Operating authority name at level 2.
+      - name: depoperativa_cv_dependencian3
+        data_type: text
+        description: Operating authority code at level 3.
+      - name: depoperativa_c_dependencian3
+        data_type: text
+        description: Operating authority name at level 3.
+      - name: depoperativa_cv_dependencian4
+        data_type: text
+        description: Operating authority code at level 4.
+      - name: depoperativa_c_dependencian4
+        data_type: text
+        description: Operating authority name at level 4.
+      - name: depoperativa_cv_dependencian5
+        data_type: text
+        description: Operating authority code at level 5.
+      - name: depoperativa_c_dependencian5
+        data_type: text
+        description: Operating authority name at level 5.
+      - name: contacto_cv_cargo
+        data_type: text
+        description: Contact role code.
+      - name: supervision_cv_cct
+        data_type: text
+        description: Supervising office CCT.
+      - name: jefsec_cv_cct
+        data_type: text
+        description: Sector headquarters CCT.
+      - name: serreg_cv_cct
+        data_type: text
+        description: Regional services office CCT.
+      - name: institucion_plantel
+        data_type: text
+        description: Institution or campus designation.
+      - name: c_turno_1
+        data_type: text
+        description: Listed shift 1 (C_TURNO_01 in 2025).
+      - name: c_turno_2
+        data_type: text
+        description: Listed shift 2 (C_TURNO_02 in 2025).
+      - name: c_turno_3
+        data_type: text
+        description: Listed shift 3 (C_TURNO_03 in 2025).
+      - name: tiponivelsub_cv_servicion1
+        data_type: text
+        description: Education type code.
+      - name: tiponivelsub_c_servicion1
+        data_type: text
+        description: Education type.
+      - name: tiponivelsub_cv_servicion2
+        data_type: text
+        description: Education level code.
+      - name: tiponivelsub_c_servicion2
+        data_type: text
+        description: Catalogue service level, independent of the Formato 911 classification.
+      - name: tiponivelsub_cv_servicion3
+        data_type: text
+        description: Education sublevel code.
+      - name: tiponivelsub_c_servicion3
+        data_type: text
+        description: Education sublevel.
+      - name: c_servicio_cam
+        data_type: text
+        description: CAM service designation.
+      - name: caracteristca_cv_caracterizan1
+        data_type: text
+        description: Centre characteristic code at level 1.
+      - name: caracteristca_c_caracterizan1
+        data_type: text
+        description: Centre characteristic label at level 1.
+      - name: caracteristca_cv_caracterizan2
+        data_type: text
+        description: Centre characteristic code at level 2.
+      - name: caracteristca_c_caracterizan2
+        data_type: text
+        description: Centre characteristic label at level 2.
+      - name: catalogue_year
+        data_type: integer
+        description: Year of the source catalogue edition.
+      - name: geometry
+        data_type: geometry
+        description: EPSG:6372 point, null when the original coordinate pair is unusable.

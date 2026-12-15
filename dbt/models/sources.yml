@@ -169,3 +169,15 @@ sources:
           meta:
             dagster:
               asset_key: ["staging", "conapo", "mun"]
+
+      - name: sep_formato_911_prepared
+        config:
+          meta:
+            dagster:
+              asset_key: ["staging", "education", "formato_911"]
+
+      - name: sep_centros_trabajo_prepared
+        config:
+          meta:
+            dagster:
+              asset_key: ["staging", "education", "centros_trabajo"]

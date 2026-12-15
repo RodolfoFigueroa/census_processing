@@ -30,3 +30,41 @@
 
 [input.INE]
 "PRESIDENCIA_2024.zip" = "https://ine.mx/transparencia/datos-abiertos/#/archivo/bases-de-datos-de-los-resultados-electorales-federales-del-proceso-electoral-federal-2023-2024"
+
+[input.sep."EB inicio de cursos 2024-2025 CSV.zip"]
+publisher = "Secretaría de Educación Pública (SEP)"
+url = "https://api.siged.sep.gob.mx/CoreServices/servicios/archivo/buscarArchivos/grupo=DATABI911&id="
+siged_file_id = 422
+school_year = "2024-2025"
+period = "I2425"
+coverage = "México, 32 entidades, educación básica incluida inicial, inicio de cursos"
+encoding = "UTF-8 with BOM"
+dictionary = "EB inicio de cursos 2024-2025 CSV/Diccionario de Datos I2425.xlsx"
+sha256 = "3a9cfc71c3aaf02990fc8538c16ec140cc2dc3bb25a227b35fb890691c071cec"
+
+[input.sep."EB inicio de cursos 2025-2026 CSV.zip"]
+publisher = "Secretaría de Educación Pública (SEP)"
+url = "https://api.siged.sep.gob.mx/CoreServices/servicios/archivo/buscarArchivos/grupo=DATABI911&id="
+siged_file_id = 442
+school_year = "2025-2026"
+period = "I2526"
+coverage = "México, 32 entidades, educación básica incluida inicial, inicio de cursos"
+encoding = "Windows-1252"
+dictionary = "EB inicio de cursos 2025-2026 CSV/DICCIONARIO DE DATOS.xlsx"
+sha256 = "30c032e6cc8070a51fdb16b4e592c86307270edb865311ad43c6576b4faf7b0f"
+
+[input.sep."Catalogo_SIC_2024.csv"]
+publisher = "Secretaría de Educación Pública (SEP)"
+url = "https://www.datos.gob.mx/dataset/catalogo_centros_trabajo_sep/resource/256dce4e-92b9-4bca-bf54-8f859de35ee2/view/f3e625a7-cce4-4d03-97c3-d0cfd89b3fba"
+edition = 2024
+coverage = "México, catálogo nacional de centros de trabajo, incluidas unidades no docentes"
+encoding = "UTF-8"
+sha256 = "b476dec38831416f4f92e1524c5fa380de20e2eb79ef1bbd4faf282576a93bea"
+
+[input.sep."CNCT_DA_2025_13112025.csv"]
+publisher = "Secretaría de Educación Pública (SEP)"
+url = "https://www.datos.gob.mx/dataset/catalogo_centros_trabajo_sep/resource/3457e135-e83c-43d3-b721-f7fb93c5280c"
+edition = 2025
+coverage = "México, catálogo nacional de centros de trabajo, incluidas unidades no docentes"
+encoding = "UTF-8"
+sha256 = "5677c39bd022711009439ee3ff92ea610f07fae3a480e293c4163a99620957c4"
