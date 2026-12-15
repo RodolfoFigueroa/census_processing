@@ -4,24 +4,6 @@ sources:
   - name: census_staging
     schema: staging
     tables:
-      - name: census_1990
-        config:
-          meta:
-            dagster:
-              asset_key: ["staging", "1990", "census"]
-
-      - name: geometry_1990_mun_prepared
-        config:
-          meta:
-            dagster:
-              asset_key: ["staging", "geometry", "1990", "mun"]
-
-      - name: geometry_1990_ent_prepared
-        config:
-          meta:
-            dagster:
-              asset_key: ["staging", "geometry", "1990", "ent"]
-
       - name: census_2000_ageb_prepared
         config:
           meta:
@@ -75,7 +57,23 @@ sources:
           meta:
             dagster:
               asset_key: ["staging", "mesh", "level_9"]
+      - name: census_1990
+        config:
+          meta:
+            dagster:
+              asset_key: ["staging", "1990", "census"]
 
+      - name: geometry_1990_mun_prepared
+        config:
+          meta:
+            dagster:
+              asset_key: ["staging", "geometry", "1990", "mun"]
+
+      - name: geometry_1990_ent_prepared
+        config:
+          meta:
+            dagster:
+              asset_key: ["staging", "geometry", "1990", "ent"]
       - name: geometry_1990_ageb_prepared
         config:
           meta:
@@ -88,54 +86,59 @@ sources:
             dagster:
               asset_key: ["staging", "geometry", "2000", "ageb"]
 
-
       - name: geometry_2010_ent_prepared
         config:
           meta:
             dagster:
-              asset_key: ["staging","geometry","2010","ent"]
+              asset_key: ["staging", "geometry", "2010", "ent"]
 
       - name: geometry_2010_mun_prepared
         config:
           meta:
             dagster:
-              asset_key: ["staging","geometry","2010","mun"]
+              asset_key: ["staging", "geometry", "2010", "mun"]
 
       - name: geometry_2010_loc_prepared
         config:
           meta:
             dagster:
-              asset_key: ["staging","geometry","2010","loc"]
+              asset_key: ["staging", "geometry", "2010", "loc"]
 
       - name: geometry_2010_ageb_prepared
         config:
           meta:
             dagster:
-              asset_key: ["staging","geometry","2010","ageb"]
+              asset_key: ["staging", "geometry", "2010", "ageb"]
 
       - name: geometry_2020_ent_prepared
         config:
           meta:
             dagster:
-              asset_key: ["staging","2020","geometry","ent"]
+              asset_key: ["staging", "2020", "geometry", "ent"]
 
       - name: geometry_2020_mun_prepared
         config:
           meta:
             dagster:
-              asset_key: ["staging","2020","geometry","mun"]
+              asset_key: ["staging", "2020", "geometry", "mun"]
 
       - name: geometry_2020_loc_prepared
         config:
           meta:
             dagster:
-              asset_key: ["staging","2020","geometry","loc"]
+              asset_key: ["staging", "2020", "geometry", "loc"]
 
       - name: geometry_2020_ageb_prepared
         config:
           meta:
             dagster:
-              asset_key: ["staging","2020","geometry","ageb"]
+              asset_key: ["staging", "2020", "geometry", "ageb"]
+
+      - name: geometry_2020_mza_prepared
+        config:
+          meta:
+            dagster:
+              asset_key: ["staging", "2020", "geometry", "mza"]
 
       - name: scince_1990_prepared
         config:
