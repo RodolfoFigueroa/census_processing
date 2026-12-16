@@ -67,19 +67,12 @@ def process_denue_path(path: Path) -> gpd.GeoDataFrame:
 
         out.columns = out.columns.str.lower()
         return (
-            out.drop(
-                columns=[
-                    "latitud",
-                    "longitud",
-                    "cve_ent",
-                    "cve_mun",
-                    "cve_loc",
-                    "ageb",
-                    "manzana",
-                ]
-            )
+            out.drop(columns=["latitud", "longitud", "ageb", "manzana"])
             .assign(
                 id=lambda df: df["id"].astype("int32"),
+                cve_ent=lambda df: df["cve_ent"].astype("string"),
+                cve_mun=lambda df: df["cve_mun"].astype("string"),
+                cve_loc=lambda df: df["cve_loc"].astype("string"),
                 date_1=lambda df: (
                     pd.to_datetime(
                         df["fecha_alta"], format="%Y-%m", errors="coerce"

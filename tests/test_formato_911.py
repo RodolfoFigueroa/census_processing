@@ -111,6 +111,12 @@ def test_invalid_count(tmp_path: Path, token: str) -> None:
         read_formato_911_archive(path, EDITIONS[0])
 
 
+def test_classroom_suppression_is_not_missing(tmp_path: Path) -> None:
+    path = write_archive(tmp_path, "I2425", [{"AULA_U_T": "*"}])
+    with pytest.raises(ValueError, match=r"unknown count token.*AULA_U_T"):
+        read_formato_911_archive(path, EDITIONS[0])
+
+
 @pytest.mark.parametrize("rows", [[], [{}, {"PERIODO": "I2526"}]])
 def test_expected_period_required(tmp_path: Path, rows: list[dict[str, str]]) -> None:
     path = write_archive(tmp_path, "I2425", rows)

@@ -1,0 +1,28 @@
+type: cfc_dagster_utils.components.dvc.DvcInputComponent
+attributes:
+  key: input/imip/preescolar
+  dvc_file: data/input/imip/Preescolares.zip.dvc
+post_processing:
+  assets:
+    - attributes:
+        group_name: "input/imip"
+
+---
+type: cfc_dagster_utils.components.dvc.DvcInputComponent
+attributes:
+  key: input/imip/primaria
+  dvc_file: data/input/imip/Primarias.zip.dvc
+post_processing:
+  assets:
+    - attributes:
+        group_name: "input/imip"
+
+---
+type: cfc_dagster_utils.components.dvc.DvcInputComponent
+attributes:
+  key: input/imip/secundaria
+  dvc_file: data/input/imip/Secundarias.zip.dvc
+post_processing:
+  assets:
+    - attributes:
+        group_name: "input/imip"

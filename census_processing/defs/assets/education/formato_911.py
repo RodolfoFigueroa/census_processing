@@ -15,5 +15,5 @@ from census_processing.readers.formato_911 import EDITIONS, read_formato_911
     group_name="staging/education",
 )
 def sep_formato_911_prepared(path_resource: PathResource) -> pd.DataFrame:
-    """Stage both school years together on every replacement of the table."""
+    """Stage both school years together."""
     return read_formato_911(Path(path_resource.in_path) / "sep")

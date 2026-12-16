@@ -34,7 +34,7 @@ def geometry_2020_factory(
         df_geoms_list: list[gpd.GeoDataFrame] = []
         for i in range(1, 33):
             root_dir = raw_path / "2020" / "geom"
-            compressed_path = next(root_dir.glob(f"{i:02d}_*"))
+            compressed_path = next(root_dir.glob(f"{i:02d}_*.zip"))
 
             with (
                 tempfile.TemporaryDirectory() as tmpdir,

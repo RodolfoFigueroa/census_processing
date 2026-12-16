@@ -11,7 +11,8 @@ from tests.sql_helpers import DBT
 
 _models = yaml.safe_load((DBT / "models/education/schema.yml").read_text())["models"]
 _columns = next(m["columns"] for m in _models if m["name"] == "sep_formato_911")
-FIELDS = tuple(c["name"].upper() for c in _columns)
+# The first 156 columns mirror the SEP dictionary. Derived fields are dbt-only.
+FIELDS = tuple(c["name"].upper() for c in _columns[:156])
 COUNT_FIELDS = FIELDS[18:154]
 DESCRIPTIONS = {name: f"Descripción de {name}" for name in FIELDS}
 
@@ -29,6 +30,32 @@ SOURCES = {
         "DICCIONARIO DE DATOS.xlsx",
     ),
 }
+
+
+def report(**fields: str | int | None) -> dict[str, str | int | None]:
+    # Distinguish every source field, including INSC_T and INS_T.
+    base: dict[str, str | int | None] = {
+        name.lower(): i if name in COUNT_FIELDS else name
+        for i, name in enumerate(FIELDS)
+    }
+    base.update(
+        periodo="I2425",
+        clavecct="99TEST0001",
+        entidad="99",
+        municipio="999",
+        localidad="0001",
+        nivel="PRIMARIA",
+        subnivel="PRIMARIA GENERAL",
+        control="PÚBLICO",
+        subcontrol="FEDERAL",
+        turno="1",
+        n_turno="MATUTINO",
+        aula_aexi=6,
+        aula_u_t=6,
+        gpos_t=6,
+        insc_t=53,
+    )
+    return base | fields
 
 
 def write_archive(

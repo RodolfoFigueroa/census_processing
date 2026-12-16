@@ -1,4 +1,3 @@
-import tomllib
 from pathlib import Path
 
 import yaml
@@ -33,11 +32,9 @@ def test_sep_inputs_are_independently_observable() -> None:
     assert paths == {key: f"data/input/sep/{name}.dvc" for key, name in INPUTS.items()}
 
 
-def test_each_sep_descriptor_tracks_one_registered_file() -> None:
-    sources = tomllib.loads((ROOT / "SOURCES.toml").read_text())["input"]["sep"]
+def test_each_sep_descriptor_tracks_one_file() -> None:
     folder = ROOT / "data/input/sep"
     assert not folder.with_suffix(".dvc").exists()
-    assert set(sources) == set(INPUTS.values())
     for name in INPUTS.values():
         descriptor = yaml.safe_load((folder / f"{name}.dvc").read_text())
         (output,) = descriptor["outs"]

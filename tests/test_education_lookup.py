@@ -10,6 +10,7 @@ from census_processing.defs.assets.education.centros_trabajo import (
 from census_processing.defs.assets.education.formato_911 import sep_formato_911_prepared
 from census_processing.defs.resources import PathResource
 from tests.centros_trabajo_helpers import write_catalogue
+from tests.education_sql import report_sql, stage_education
 from tests.formato_911_helpers import write_archive
 from tests.sql_helpers import DBT, render_sql, sqlite_database
 
@@ -22,17 +23,9 @@ def _lookup(resource: PathResource) -> list[dict[str, object]]:
     assert isinstance(reports, pd.DataFrame)
     assert isinstance(entries, gpd.GeoDataFrame)
     with sqlite_database() as connection:
-        reports.to_sql("reports", connection, index=False)
-        # Carry the projected point as opaque bytes through SQLite.
-        entries.to_wkb().to_sql("entries", connection, index=False)
-        connection.executescript("""
-            attach database ':memory:' as staging;
-            create table staging.sep_formato_911_prepared as select * from reports;
-            create table staging.sep_centros_trabajo_prepared as select * from entries;
-        """)
-        reports_sql = (EDUCATION / "sep_formato_911.sql").read_text()
+        stage_education(connection, reports, entries.to_wkb())
         entries_sql = (EDUCATION / "sep_centros_trabajo.sql").read_text()
-        connection.execute("create table sep_formato_911 as " + render_sql(reports_sql))
+        connection.execute("create table sep_formato_911 as " + report_sql())
         # Skip the PostGIS index config, as in the catalogue selection test.
         connection.execute(
             "create table sep_centros_trabajo as "
@@ -43,7 +36,7 @@ def _lookup(resource: PathResource) -> list[dict[str, object]]:
         ).fetchall()
         connection.row_factory = Row
         joined = connection.execute("""
-            select f.*, c.cv_cct as matched_cct, c.geometry
+            select f.*, c.cv_cct as matched_cct, c.geometry as published_geometry
             from sep_formato_911 as f
             left join sep_centros_trabajo as c
               on c.cv_cct = f.clavecct
@@ -57,7 +50,7 @@ def _lookup(resource: PathResource) -> list[dict[str, object]]:
         return [dict(row) for row in joined]
 
 
-def test_consumer_lookup_across_rebuilds(tmp_path: Path) -> None:
+def test_consumer_lookup_by_edition_and_shift(tmp_path: Path) -> None:
     resource = PathResource(in_path=str(tmp_path), config_path=str(tmp_path))
     shifts = [
         {"AULA_AEXI": "6", "AULA_U_T": "6", "GPOS_T": "6", "INSC_T": "53"},
@@ -87,6 +80,10 @@ def test_consumer_lookup_across_rebuilds(tmp_path: Path) -> None:
 
     rows = _lookup(resource)
     morning, afternoon, unmatched, unusable, located = rows
+    assert all(r["geometry"] == r["published_geometry"] for r in rows)
+    assert all(r["location_status"] == "unassessed" for r in rows)
+    assert unmatched["location_reason"] == "missing_entry"
+    assert unusable["location_reason"] == "unusable_point"
     assert [(r["periodo"], r["clavecct"], r["turno"]) for r in rows] == [
         ("I2425", "01TEST0001", "1"),
         ("I2425", "01TEST0001", "2"),
@@ -103,22 +100,47 @@ def test_consumer_lookup_across_rebuilds(tmp_path: Path) -> None:
     assert morning["geometry"] == afternoon["geometry"]
     assert unmatched["matched_cct"] is None
     assert unmatched["geometry"] is None
+    assert unmatched["aula_u_t"] is None
+    assert unmatched["classroom_count_missing"]
+    assert unmatched["enrollment_without_classrooms"] is None
     assert unusable["matched_cct"] == "01TEST0001"
     assert unusable["geometry"] is None
     assert located["matched_cct"] == "02LATER"
     assert located["geometry"] is not None
 
-    assert _lookup(resource) == rows
-    write_archive(tmp_path, "I2425", shifts[::-1])
-    write_catalogue(tmp_path, 2025, [later, invalid])
-    assert _lookup(resource) == rows
 
-    # Correct the invalid pair to a point shared by two CCTs in 2025.
-    write_catalogue(tmp_path, 2025, [later, {"latitud": "20"}])
-    assert _lookup(resource) == [
-        morning,
-        afternoon,
-        unmatched,
-        unusable | {"geometry": located["geometry"]},
-        located,
+def test_classroom_flags_independent_of_location(tmp_path: Path) -> None:
+    resource = PathResource(in_path=str(tmp_path), config_path=str(tmp_path))
+    conafe = {
+        "ENTIDAD": "08",
+        "MUNICIPIO": "037",
+        "CLAVECCT": "08TEST0001",
+        "NIVEL": "SECUNDARIA",
+        "SUBNIVEL": "SECUNDARIA CONAFE",
+        "AULA_U_T": "0",
+        "AULA_AEXI": "0",
+        "GPOS_T": "1",
+        "INSC_T": "25",
+        "INS_T": "25",
+    }
+    outside = conafe | {"ENTIDAD": "01", "CLAVECCT": "01TEST0001"}
+    preschool = outside | {"NIVEL": "PREESCOLAR", "SUBNIVEL": "PREESCOLAR CONAFE"}
+    write_archive(tmp_path, "I2425", [outside, preschool])
+    write_archive(tmp_path, "I2526", [conafe])
+    write_catalogue(tmp_path, 2024, [{}])
+    write_catalogue(tmp_path, 2025, [{"cv_cct": "08TEST0001"}])
+
+    rows = _lookup(resource)
+    assert rows[2]["location_status"] == "unresolved"
+    assert rows[2]["location_reason"] == "outside_municipality"
+    assert rows[2]["published_geometry"] == rows[0]["geometry"]
+    assert [(r["entidad"], r["nivel"], r["geometry"] is None) for r in rows] == [
+        ("01", "PREESCOLAR", False),
+        ("01", "SECUNDARIA", False),
+        ("08", "SECUNDARIA", True),
     ]
+    for row in rows:
+        assert row["enrollment_without_classrooms"]
+        assert row["conafe_zero_classrooms"]
+        assert row["classroom_count_missing"] == 0
+        assert row["aula_u_t"] == row["aula_aexi"] == 0

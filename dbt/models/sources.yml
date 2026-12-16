@@ -181,3 +181,25 @@ sources:
           meta:
             dagster:
               asset_key: ["staging", "education", "centros_trabajo"]
+
+      - name: imip_prepared
+        description: >
+          School locations from the Instituto Municipal de Investigación y
+          Planeación de Ciudad Juárez (IMIP). The layer label is not a survey date.
+          TALUMNOS is municipal evidence only. Enrollment comes from SEP.
+        config:
+          meta:
+            dagster:
+              asset_key: ["staging", "education", "imip"]
+
+      - name: location_corrections_prepared
+        description: >
+          Reviewed Juárez locations from config/education/location_corrections.csv.
+          Record expected_name and expected_address from the target report,
+          longitude and latitude in EPSG:4326, an attributable evidence_source
+          and justification. Explain any point outside the 2020 municipal
+          boundary in boundary_explanation. Staged geometry uses EPSG:6372.
+        config:
+          meta:
+            dagster:
+              asset_key: ["staging", "education", "location_corrections"]

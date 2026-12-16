@@ -1,6 +1,6 @@
 import re
 import sqlite3
-from collections.abc import Generator
+from collections.abc import Generator, Mapping
 from contextlib import closing, contextmanager
 from pathlib import Path
 from types import SimpleNamespace
@@ -36,7 +36,13 @@ def source_relation(source_name: str, table: str) -> str:
     return f'"{schema}"."{table}"'
 
 
-def render_sql(template: str, target_schema: str = "public") -> str:
+def render_sql(
+    template: str,
+    target_schema: str = "public",
+    *,
+    variables: Mapping[str, int | str] | None = None,
+    **context: object,
+) -> str:
     """Render templates without a dbt runtime or database connection."""
     environment = Environment(
         undefined=StrictUndefined,
@@ -51,7 +57,9 @@ def render_sql(template: str, target_schema: str = "public") -> str:
         exceptions=CompilerErrors(),
         ref=OfflineAdapter.quote,
         source=source_relation,
+        var=(variables or {}).get,
         target=SimpleNamespace(schema=target_schema),
+        **context,
     )
     return " ".join(result.split())
 

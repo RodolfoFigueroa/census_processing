@@ -7,14 +7,25 @@ models:
       I2425 and I2526. Each CCT can report multiple levels and shifts per period.
       All counts and locality codes are as reported, regardless of catalogue coverage.
     config:
-      pre_hook: "{{ log_formato_911_selection() }}"
+      pre_hook:
+        - "{{ log_formato_911_selection() }}"
+        - "{{ validate_location_corrections() }}"
+      post_hook: "{{ log_sep_coverage() }}"
       meta:
+        spatial: true
         dagster:
           asset_key: ["education", "formato_911"]
           group: education
     constraints:
       - type: primary_key
         columns: [periodo, clavecct, nivel, turno]
+      - type: check
+        expression: >-
+          geometry is null or (
+            ST_GeometryType(geometry) = 'ST_Point'
+            and not ST_IsEmpty(geometry)
+            and ST_SRID(geometry) = 6372
+          )
     columns:
       - name: entidad
         data_type: text
@@ -484,6 +495,52 @@ models:
       - name: tipo_org_alumnos
         data_type: text
         description: "TIPO_ORG_ALUMNOS — TIPO DE ORGANIZACIÓN ALUMNOS"
+      - name: enrollment_without_classrooms
+        data_type: boolean
+        description: >
+          Positive enrollment (insc_t) and zero classrooms in use for this
+          shift. Null when the reported counts cannot determine the result.
+      - name: conafe_zero_classrooms
+        data_type: boolean
+        description: >
+          Enrollment without classrooms at a CONAFE sublevel with exactly one
+          group and zero existing classrooms. Null when evidence is insufficient.
+      - name: classroom_count_missing
+        data_type: boolean
+        description: True when the classroom use count (aula_u_t) is missing.
+        constraints:
+          - type: not_null
+      - name: geometry
+        data_type: geometry
+        description: >
+          Selected EPSG:6372 point. Unassessed reports carry the paired SEP
+          point when available. Unresolved reports have no selected point.
+          IMIP points can fall outside Juárez. The municipality code remains
+          the one reported by SEP.
+      - name: location_status
+        data_type: text
+        description: >
+          Juárez (08037) reports are retained, corrected or unresolved.
+          Other reports are unassessed. Filter to retained and corrected for assessed maps.
+        constraints:
+          - type: not_null
+      - name: location_source
+        data_type: text
+        description: >
+          Point source, null without a point. For SEP use the named edition
+          and report CCT. For Instituto Municipal de Investigación y Planeación
+          de Ciudad Juárez (IMIP), imip_<edition>/<layer>/<source_record>
+          identifies the staged shapefile record. For a manual_exception,
+          manual_<evidence_source> identifies the reviewed evidence. Retrieve
+          the justification by full report key in location_corrections.csv.
+      - name: location_reason
+        data_type: text
+        description: Machine-readable reason for the location decision or absence of a point.
+        constraints:
+          - type: not_null
+      - name: location_displacement_m
+        data_type: double precision
+        description: Meters from the paired SEP point to the selected point, null if either is missing.
 
   - name: sep_centros_trabajo
     description: >

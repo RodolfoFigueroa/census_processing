@@ -67,9 +67,15 @@ models:
         data_type: text
       - name: cod_postal
         data_type: text
+      - name: cve_ent
+        data_type: text
       - name: entidad
         data_type: text
+      - name: cve_mun
+        data_type: text
       - name: municipio
+        data_type: text
+      - name: cve_loc
         data_type: text
       - name: localidad
         data_type: text

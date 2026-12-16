@@ -37,3 +37,23 @@
         {% endfor %}
     {% endif %}
 {% endmacro %}
+
+{% macro sep_classroom_reports() %}
+    with reports as (
+        select
+            *,
+            insc_t > 0 and aula_u_t = 0 as enrollment_without_classrooms
+        from {{ source("census_staging", "sep_formato_911_prepared") }}
+        where nivel in {{ sep_education_levels() }}
+    )
+    select
+        *,
+        enrollment_without_classrooms
+            and nullif(subnivel, '') in (
+                'PREESCOLAR CONAFE', 'PRIMARIA CONAFE', 'SECUNDARIA CONAFE'
+            )
+            and gpos_t = 1
+            and aula_aexi = 0 as conafe_zero_classrooms,
+        aula_u_t is null as classroom_count_missing
+    from reports
+{% endmacro %}

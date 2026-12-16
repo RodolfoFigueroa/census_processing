@@ -1,12 +1,28 @@
 from collections import Counter
+from sqlite3 import Connection
 
 import pandas as pd
+import pytest
 import yaml
 
+from tests.education_sql import MODEL, report_sql, stage_education
 from tests.formato_911_helpers import COUNT_FIELDS, FIELDS
+from tests.formato_911_helpers import report as _report
 from tests.sql_helpers import DBT, render_sql, sqlite_database
 
 EDUCATION = DBT / "models/education"
+INDICATORS = (
+    "enrollment_without_classrooms",
+    "conafe_zero_classrooms",
+    "classroom_count_missing",
+)
+LOCATION = {
+    "geometry": "geometry",
+    "location_status": "text",
+    "location_source": "text",
+    "location_reason": "text",
+    "location_displacement_m": "double precision",
+}
 SUBLEVELS = {
     "PREESCOLAR": (
         "PREESCOLAR GENERAL",
@@ -37,45 +53,46 @@ def test_formato_911_contract() -> None:
         "asset_key": ["education", "formato_911"],
         "group": "education",
     }
-    assert model["config"]["pre_hook"] == "{{ log_formato_911_selection() }}"
-    assert model["constraints"] == [
-        {"type": "primary_key", "columns": ["periodo", "clavecct", "nivel", "turno"]}
+    assert model["config"]["pre_hook"] == [
+        "{{ log_formato_911_selection() }}",
+        "{{ validate_location_corrections() }}",
     ]
+    assert model["config"]["meta"]["spatial"] is True
+    assert "{{ config(indexes=spatial_index()) }}" in MODEL
+    key, check = model["constraints"]
+    assert key == {
+        "type": "primary_key",
+        "columns": ["periodo", "clavecct", "nivel", "turno"],
+    }
+    catalogue = next(m for m in models if m["name"] == "sep_centros_trabajo")
+    assert check == catalogue["constraints"][1]
     columns = model["columns"]
-    assert len({c["name"] for c in columns}) == 156
-    assert Counter(c["data_type"] for c in columns) == {"text": 20, "integer": 136}
-    for column, header in zip(columns, FIELDS, strict=True):
+    assert len(columns) == len({c["name"] for c in columns}) == 164
+    assert Counter(c["data_type"] for c in columns) == {
+        "text": 23,
+        "integer": 136,
+        "boolean": 3,
+        "geometry": 1,
+        "double precision": 1,
+    }
+    for column, header in zip(columns[:156], FIELDS, strict=True):
         assert column["name"] == header.lower()
         assert column["data_type"] == ("integer" if header in COUNT_FIELDS else "text")
         assert column["description"].removeprefix(f"{header} — ").strip()
         assert column["description"].startswith(f"{header} — ")
         assert not column.get("constraints")
+    for column, name in zip(columns[156:159], INDICATORS, strict=True):
+        assert column["name"] == name
+        assert column["data_type"] == "boolean"
+        assert column["description"]
+        expected = [{"type": "not_null"}] if name == "classroom_count_missing" else []
+        assert column.get("constraints", []) == expected
+    assert {c["name"]: c["data_type"] for c in columns[159:]} == LOCATION
+    assert all(c["description"] for c in columns[159:])
 
 
-def _report(**fields: str | int | None) -> dict[str, str | int | None]:
-    # Distinguish every source field, including INSC_T and INS_T.
-    base: dict[str, str | int | None] = {
-        name.lower(): i if name in COUNT_FIELDS else name
-        for i, name in enumerate(FIELDS)
-    }
-    base.update(
-        periodo="I2425",
-        clavecct="99TEST0001",
-        entidad="99",
-        municipio="999",
-        localidad="0001",
-        nivel="PRIMARIA",
-        subnivel="PRIMARIA GENERAL",
-        control="PÚBLICO",
-        subcontrol="FEDERAL",
-        turno="1",
-        n_turno="MATUTINO",
-        aula_aexi=6,
-        aula_u_t=6,
-        gpos_t=6,
-        insc_t=53,
-    )
-    return base | fields
+def _stage(connection: Connection, reports: list[dict[str, str | int | None]]) -> None:
+    stage_education(connection, pd.DataFrame(reports, dtype=object))
 
 
 def test_formato_911_preserves_each_selected_report() -> None:
@@ -120,20 +137,19 @@ def test_formato_911_preserves_each_selected_report() -> None:
             for level in ("GUARDERÍA", "TÉCNICO TERMINAL", "MEDIA SUPERIOR")
         ),
     ]
-    sql = render_sql((EDUCATION / "sep_formato_911.sql").read_text())
+    sql = report_sql()
     summary = render_sql("{{ formato_911_selection_summary() }}")
     with sqlite_database() as connection:
-        # Only this staging source exists. No catalogue or census match is available.
-        pd.DataFrame(selected + excluded, dtype=object).to_sql(
-            "reports", connection, index=False
-        )
-        connection.execute("attach database ':memory:' as staging")
-        connection.execute(
-            "create table staging.sep_formato_911_prepared as select * from reports"
-        )
+        _stage(connection, selected + excluded)
         cursor = connection.execute(sql)
-        assert [c[0] for c in cursor.description] == [name.lower() for name in FIELDS]
-        assert Counter(cursor) == Counter(tuple(row.values()) for row in selected)
+        assert [c[0] for c in cursor.description] == [
+            *(name.lower() for name in FIELDS),
+            *INDICATORS,
+            *LOCATION,
+        ]
+        assert Counter(row[:156] for row in cursor) == Counter(
+            tuple(row.values()) for row in selected
+        )
         review = [row for row in connection.execute(summary) if row[-1] != "selected"]
         assert (
             "I2526",
@@ -146,3 +162,76 @@ def test_formato_911_preserves_each_selected_report() -> None:
             row["nivel"] for row in excluded
         }
         assert len(review) == len(excluded) + 1
+
+
+@pytest.mark.parametrize(
+    ("fields", "expected"),
+    [
+        ({}, (True, True, False)),
+        ({"subnivel": "PRIMARIA GENERAL"}, (True, False, False)),
+        ({"gpos_t": 2}, (True, False, False)),
+        ({"aula_aexi": 1}, (True, False, False)),
+        ({"insc_t": 0}, (False, False, False)),
+        ({"aula_u_t": None}, (None, None, True)),
+        ({"subnivel": "PRIMARIA GENERAL", "aula_u_t": None}, (None, False, True)),
+        ({"insc_t": None, "aula_u_t": 2}, (False, False, False)),
+        ({"insc_t": None}, (None, None, False)),
+        ({"subnivel": ""}, (True, None, False)),
+        ({"gpos_t": None}, (True, None, False)),
+        ({"aula_aexi": None}, (True, None, False)),
+    ],
+)
+def test_classroom_indicators(
+    fields: dict[str, str | int | None],
+    expected: tuple[bool | None, bool | None, bool],
+) -> None:
+    report = (
+        _report(
+            subnivel="PRIMARIA CONAFE",
+            insc_t=25,
+            ins_t=25,
+            gpos_t=1,
+            aula_aexi=0,
+            aula_u_t=0,
+        )
+        | fields
+    )
+    sql = report_sql()
+    with sqlite_database() as connection:
+        _stage(connection, [report])
+        assert connection.execute(sql).fetchall() == [
+            (
+                *report.values(),
+                *expected,
+                None,
+                "unassessed",
+                None,
+                "missing_entry",
+                None,
+            )
+        ]
+
+
+def test_enrollment_discrepancies() -> None:
+    reports = [
+        _report(insc_t=25, ins_t=0, aula_u_t=0),
+        _report(turno="2", insc_t=None, ins_t=25, aula_u_t=0),
+        _report(turno="3", insc_t=25, ins_t=25),
+        _report(turno="4", insc_t=None, ins_t=None),
+    ]
+    sql = report_sql()
+    validation = (
+        DBT / "tests/sep_formato_911_enrollment_discrepancies.sql"
+    ).read_text()
+    config, query = validation.split("}}", 1)
+    assert 'severity="warn"' in config
+    with sqlite_database() as connection:
+        _stage(connection, reports)
+        connection.execute("create table sep_formato_911 as " + sql)
+        assert connection.execute(render_sql(query) + " order by turno").fetchall() == [
+            ("I2425", "99TEST0001", "PRIMARIA", "1", 25, 0),
+            ("I2425", "99TEST0001", "PRIMARIA", "2", None, 25),
+        ]
+        assert connection.execute("""
+            select enrollment_without_classrooms from sep_formato_911 order by turno
+        """).fetchall() == [(True,), (None,), (False,), (False,)]

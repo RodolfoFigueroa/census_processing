@@ -16,7 +16,7 @@ from census_processing.readers.centros_trabajo import EDITIONS, read_catalogue
     group_name="staging/education",
 )
 def sep_centros_trabajo_prepared(path_resource: PathResource) -> gpd.GeoDataFrame:
-    """Replace both catalogue editions together, including entries without a point."""
+    """Stage both catalogue editions, including entries without a point."""
     directory = Path(path_resource.in_path) / "sep"
     frames = []
     for year, filename in EDITIONS.items():

@@ -3,10 +3,7 @@
 with reported_centres as (
     {# A centre can report more than one shift in a single school year. #}
     select distinct
-        case periodo
-            when 'I2425' then 2024
-            when 'I2526' then 2025
-        end as catalogue_year,
+        {{ sep_catalogue_year("periodo") }} as catalogue_year,
         clavecct
     from {{ ref("sep_formato_911") }}
 )
