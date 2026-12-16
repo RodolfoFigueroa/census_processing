@@ -10,7 +10,6 @@ import dagster as dg
 from census_processing.defs.assets.scince.common.common_1990_2000 import (
     scince_1990_2000_factory,
 )
-from census_processing.defs.resources import PathResource
 
 
 def extract_census_level_factory(
@@ -84,13 +83,11 @@ def get_state_code(digit: str) -> str:
     return digit.zfill(2)
 
 
-@dg.op(ins={"scince_file_dep": dg.In(dagster_type=dg.Nothing)})
-def load_scince_1990(path_resource: PathResource) -> list[pd.DataFrame]:
-    raw_path = Path(path_resource.in_path)
-
+@dg.op
+def load_scince_1990(scince_archive: Path) -> list[pd.DataFrame]:
     with (
         tempfile.TemporaryDirectory() as tmpdir,
-        rarfile.RarFile(raw_path / "1990" / "SCINCE1990.rar") as rf,
+        rarfile.RarFile(scince_archive) as rf,
     ):
         rf.extractall(tmpdir)
 

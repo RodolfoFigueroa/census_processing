@@ -6,7 +6,6 @@ import geopandas as gpd
 import shapely
 
 import dagster as dg
-from census_processing.defs.resources import PathResource
 
 
 def make_polygon_solid(
@@ -19,17 +18,15 @@ def make_polygon_solid(
 
 @dg.asset(
     key=["staging", "metropoli", "2020"],
-    deps=[["input", "metropoli_2020"]],
+    ins={"metropoli_zip": dg.AssetIn(key=["input", "metropoli_2020"])},
     io_manager_key="postgres_manager",
     metadata={"schema": "staging", "table": "metropoli_2020_prepared"},
     group_name="staging/metropoli",
 )
-def load_metropoli_df(path_resource: PathResource) -> gpd.GeoDataFrame:
-    raw_path = Path(path_resource.in_path)
-
+def load_metropoli_df(metropoli_zip: Path) -> gpd.GeoDataFrame:
     with (
         tempfile.TemporaryDirectory() as tmpdir,
-        zipfile.ZipFile(raw_path / "metropolis_2020.zip") as zf,
+        zipfile.ZipFile(metropoli_zip) as zf,
     ):
         zf.extractall(tmpdir)
         out = gpd.read_file(tmpdir).to_crs("EPSG:6372")

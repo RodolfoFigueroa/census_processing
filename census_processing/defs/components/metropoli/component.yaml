@@ -1,7 +1,9 @@
-type: cfc_dagster_utils.components.dvc.DvcInputComponent
+type: cfc_dagster_utils.components.azure.AzureBlobInputComponent
 attributes:
   key: input/metropoli_2020
-  dvc_file: data/input/metropolis_2020.zip.dvc
+  container: census-processing
+  blob: input/metropolis_2020.zip
+  destination: data/input/metropolis_2020.zip
 post_processing:
   assets:
     - attributes:

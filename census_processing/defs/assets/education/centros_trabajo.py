@@ -4,25 +4,28 @@ import geopandas as gpd
 import pandas as pd
 
 import dagster as dg
-from census_processing.defs.resources import PathResource
-from census_processing.readers.centros_trabajo import EDITIONS, read_catalogue
+from census_processing.readers.centros_trabajo import read_catalogue
 
 
 @dg.asset(
     key=["staging", "education", "centros_trabajo"],
-    deps=[["input", "sep", "catalogue", str(year)] for year in EDITIONS],
+    ins={
+        "catalogue_2024": dg.AssetIn(key=["input", "sep", "catalogue", "2024"]),
+        "catalogue_2025": dg.AssetIn(key=["input", "sep", "catalogue", "2025"]),
+    },
     io_manager_key="postgres_manager",
     metadata={"schema": "staging", "table": "sep_centros_trabajo_prepared"},
     group_name="staging/education",
 )
-def sep_centros_trabajo_prepared(path_resource: PathResource) -> gpd.GeoDataFrame:
+def sep_centros_trabajo_prepared(
+    catalogue_2024: Path, catalogue_2025: Path
+) -> gpd.GeoDataFrame:
     """Stage both catalogue editions, including entries without a point."""
-    directory = Path(path_resource.in_path) / "sep"
     frames = []
-    for year, filename in EDITIONS.items():
-        frame = read_catalogue(directory / filename, year)
+    for year, path in ((2024, catalogue_2024), (2025, catalogue_2025)):
+        frame = read_catalogue(path, year)
         if frames and (extra := set(frame.columns) - set(frames[0].columns)):
-            msg = f"{filename}: unexpected catalogue fields {sorted(extra)}"
+            msg = f"{path.name}: unexpected catalogue fields {sorted(extra)}"
             raise ValueError(msg)
         points = frame.geometry.dropna()
         dg.get_dagster_logger().info(

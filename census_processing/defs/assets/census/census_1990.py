@@ -5,21 +5,17 @@ import pandas as pd
 from cfc_dagster_utils.utils import cast_all_columns_to_numeric
 
 import dagster as dg
-from census_processing.defs.resources import PathResource
 
 
 @dg.asset(
     key=["staging", "1990", "census"],
-    deps=[["input", "1990", "census"]],
+    ins={"census_file": dg.AssetIn(key=["input", "1990", "census"])},
     io_manager_key="postgres_manager",
     metadata={"schema": "staging", "table": "census_1990"},
     group_name="staging/1990",
 )
-def census_1990(path_resource: PathResource) -> pd.DataFrame:
-    in_path = Path(path_resource.in_path)
-
-    with (in_path / "1990" / "ITER_NALTXT90.txt").open(encoding="latin1") as f:
-        s = f.read()
+def census_1990(census_file: Path) -> pd.DataFrame:
+    s = census_file.read_text(encoding="latin1")
 
     # Manual corrections for specific formatting issues in the raw data
     s = (

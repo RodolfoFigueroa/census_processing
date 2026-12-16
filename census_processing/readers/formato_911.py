@@ -1,4 +1,5 @@
 from collections import Counter
+from collections.abc import Mapping
 from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
@@ -19,10 +20,6 @@ class Edition:
     encoding: str
     statistics: str
     dictionary: str
-
-    @property
-    def archive(self) -> str:
-        return f"EB inicio de cursos {self.year} CSV.zip"
 
 
 EDITIONS = (
@@ -145,9 +142,9 @@ def read_formato_911_archive(path: Path, edition: Edition) -> pd.DataFrame:
     return frame
 
 
-def read_formato_911(directory: Path) -> pd.DataFrame:
+def read_formato_911(archives: Mapping[str, Path]) -> pd.DataFrame:
     """Combine the two editions only if their embedded dictionaries agree."""
-    frames = [read_formato_911_archive(directory / e.archive, e) for e in EDITIONS]
+    frames = [read_formato_911_archive(archives[e.year], e) for e in EDITIONS]
     earlier, later = (frame.attrs["dictionary"] for frame in frames)
     if earlier != later:
         changed = sorted(

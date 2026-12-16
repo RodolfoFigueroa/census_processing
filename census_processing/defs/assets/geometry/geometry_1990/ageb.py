@@ -1,7 +1,5 @@
 """ZIP-first 1990 AGEB geometries with translated SCINCE fallbacks."""
 
-from __future__ import annotations
-
 import math
 from dataclasses import dataclass
 from pathlib import Path
@@ -26,7 +24,6 @@ from census_processing.defs.assets.geometry.geometry_1990.scince import (
 from census_processing.defs.assets.geometry.geometry_1990.zip import (
     load_geometry_zip,
 )
-from census_processing.defs.resources import PathResource  # noqa: TC001
 
 UTM_ZONES = range(11, 17)
 CANDIDATES = {"nad27": 26700, "itrf92": 4473}
@@ -137,12 +134,15 @@ def _locality_fallbacks(
 
 @dg.asset(
     key=["staging", "geometry", "1990", "ageb"],
-    deps=[["input", "1990", "geometry", "ageb"], ["input", "1990", "scince"]],
+    ins={
+        "geometry_zip": dg.AssetIn(key=["input", "1990", "geometry", "ageb"]),
+        "scince_rar": dg.AssetIn(key=["input", "1990", "scince"]),
+    },
     io_manager_key="postgres_manager",
     metadata={"schema": "staging", "table": "geometry_1990_ageb_prepared"},
     group_name="staging/1990/geometry",
 )
-def load_1990_ageb_geometries(path_resource: PathResource) -> gpd.GeoDataFrame:
+def load_1990_ageb_geometries(geometry_zip: Path, scince_rar: Path) -> gpd.GeoDataFrame:
     """Load ZIP geometries, aligned fallbacks, and unresolved statistical IDs.
 
     ZIP rows take unconditional precedence, including invalid geometries. SCINCE
@@ -151,10 +151,6 @@ def load_1990_ageb_geometries(path_resource: PathResource) -> gpd.GeoDataFrame:
     The result contains only ``cvegeo`` and ``geometry`` in EPSG:6372. Unresolved
     statistical IDs retain null geometries.
     """
-
-    year_path = Path(path_resource.in_path) / "1990"
-    geometry_zip = year_path / "AGEBs 90_TecMonty_aj.zip"
-    scince_rar = year_path / "SCINCE1990.rar"
 
     primary = load_geometry_zip(geometry_zip)
     rows: list[dict[str, object]] = []

@@ -21,7 +21,7 @@ def test_conapo_does_not_create_finer_geographies(level: str) -> None:
     assert "conapo" not in sql
 
 
-def test_conapo_source_and_dvc_dependencies() -> None:
+def test_conapo_source_and_azure_dependencies() -> None:
     source = yaml.safe_load((DBT / "models/sources.yml").read_text())["sources"][0]
     asset = conapo_mun_prepared
     metadata = asset.metadata_by_key[asset.key]
@@ -33,13 +33,17 @@ def test_conapo_source_and_dvc_dependencies() -> None:
             DBT.parent / "census_processing/defs/components/conapo/component.yaml"
         ).read_text()
     )
-    assert component["type"] == "cfc_dagster_utils.components.dvc.DvcInputComponent"
-    assert asset.asset_deps[asset.key] == {
-        dg.AssetKey(component["attributes"]["key"].split("/"))
-    }
-    assert component["attributes"]["dvc_file"] == (
-        "data/input/00_Republica_mexicana.zip.dvc"
+    assert (
+        component["type"]
+        == "cfc_dagster_utils.components.azure.AzureBlobInputComponent"
     )
+    assert component["attributes"] == {
+        "key": "input/conapo",
+        "container": "census-processing",
+        "blob": "input/00_Republica_mexicana.zip",
+        "destination": "data/input/00_Republica_mexicana.zip",
+    }
+    assert asset.keys_by_input_name == {"archive": dg.AssetKey(["input", "conapo"])}
     assert asset.get_io_manager_key_for_asset_key(asset.key) == "postgres_manager"
 
 

@@ -1,7 +1,9 @@
-type: cfc_dagster_utils.components.dvc.DvcInputComponent
+type: cfc_dagster_utils.components.azure.AzureBlobInputComponent
 attributes:
   key: input/2000/geometry/ageb
-  dvc_file: data/input/2000/702825292843_s.zip.dvc
+  container: census-processing
+  blob: input/2000/702825292843_s.zip
+  destination: data/input/2000/702825292843_s.zip
 post_processing:
   assets:
     - attributes:

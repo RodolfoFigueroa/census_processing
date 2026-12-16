@@ -1,37 +1,45 @@
-type: cfc_dagster_utils.components.dvc.DvcInputComponent
+type: cfc_dagster_utils.components.azure.AzureBlobInputComponent
 attributes:
   key: input/sep/formato_911/2024_2025
-  dvc_file: data/input/sep/EB inicio de cursos 2024-2025 CSV.zip.dvc
+  container: census-processing
+  blob: input/sep/EB inicio de cursos 2024-2025 CSV.zip
+  destination: data/input/sep/EB inicio de cursos 2024-2025 CSV.zip
 post_processing:
   assets:
     - attributes:
         group_name: "input/sep"
 
 ---
-type: cfc_dagster_utils.components.dvc.DvcInputComponent
+type: cfc_dagster_utils.components.azure.AzureBlobInputComponent
 attributes:
   key: input/sep/formato_911/2025_2026
-  dvc_file: data/input/sep/EB inicio de cursos 2025-2026 CSV.zip.dvc
+  container: census-processing
+  blob: input/sep/EB inicio de cursos 2025-2026 CSV.zip
+  destination: data/input/sep/EB inicio de cursos 2025-2026 CSV.zip
 post_processing:
   assets:
     - attributes:
         group_name: "input/sep"
 
 ---
-type: cfc_dagster_utils.components.dvc.DvcInputComponent
+type: cfc_dagster_utils.components.azure.AzureBlobInputComponent
 attributes:
   key: input/sep/catalogue/2024
-  dvc_file: data/input/sep/Catalogo_SIC_2024.csv.dvc
+  container: census-processing
+  blob: input/sep/Catalogo_SIC_2024.csv
+  destination: data/input/sep/Catalogo_SIC_2024.csv
 post_processing:
   assets:
     - attributes:
         group_name: "input/sep"
 
 ---
-type: cfc_dagster_utils.components.dvc.DvcInputComponent
+type: cfc_dagster_utils.components.azure.AzureBlobInputComponent
 attributes:
   key: input/sep/catalogue/2025
-  dvc_file: data/input/sep/CNCT_DA_2025_13112025.csv.dvc
+  container: census-processing
+  blob: input/sep/CNCT_DA_2025_13112025.csv
+  destination: data/input/sep/CNCT_DA_2025_13112025.csv
 post_processing:
   assets:
     - attributes:

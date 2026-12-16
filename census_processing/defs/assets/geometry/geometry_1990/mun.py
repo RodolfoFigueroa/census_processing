@@ -7,7 +7,6 @@ from cfc_dagster_utils.resources import PostgresResource
 
 import dagster as dg
 from census_processing.defs.ops.geometry import dissolve_geometry_prefix
-from census_processing.defs.resources import PathResource
 
 
 def _validate_geometries(frame: gpd.GeoDataFrame, length: int) -> None:
@@ -35,14 +34,13 @@ def _validate_geometries(frame: gpd.GeoDataFrame, length: int) -> None:
 
 @dg.asset(
     key=["staging", "geometry", "1990", "mun"],
-    deps=[["input", "1990", "geometry", "mun"]],
+    ins={"geometry_zip": dg.AssetIn(key=["input", "1990", "geometry", "mun"])},
     io_manager_key="postgres_manager",
     metadata={"schema": "staging", "table": "geometry_1990_mun_prepared"},
     group_name="staging/1990/geometry",
 )
-def geometry_1990_mun(path_resource: PathResource) -> gpd.GeoDataFrame:
-    archive = Path(path_resource.in_path) / "1990" / "muni_1990gw.zip"
-    frame = gpd.read_file(f"/vsizip/{archive.resolve()}/muni_1990gw.shp")
+def geometry_1990_mun(geometry_zip: Path) -> gpd.GeoDataFrame:
+    frame = gpd.read_file(f"/vsizip/{geometry_zip.resolve()}/muni_1990gw.shp")
     frame = frame.rename(columns={"CLAVE": "cvegeo"})[["cvegeo", "geometry"]]
     _validate_geometries(frame, 5)
     result = dissolve_geometry_prefix(frame.to_crs(6372), 5)

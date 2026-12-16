@@ -6,10 +6,9 @@ import dagster as dg
 
 
 class PathResource(dg.ConfigurableResource):
-    in_path: str
     config_path: str
 
-    @field_validator("in_path", "config_path", mode="after")
+    @field_validator("config_path", mode="after")
     @classmethod
     def path_exists(cls, path: str) -> str:
         if not Path(path).exists():

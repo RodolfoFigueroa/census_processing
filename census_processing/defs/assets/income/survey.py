@@ -1,4 +1,3 @@
-import tempfile
 import zipfile
 from pathlib import Path
 
@@ -7,7 +6,6 @@ from cfc_dagster_utils.resources import PostgresResource
 from cfc_dagster_utils.utils import cast_all_columns_to_numeric
 
 import dagster as dg
-from census_processing.defs.resources import PathResource
 
 
 def fix_folioviv(s: pd.Series) -> pd.Series:
@@ -39,47 +37,25 @@ def get_muns_from_zone(
     return df["cvegeo"].tolist()
 
 
-stems = ["vivienda", "ingresos", "hogares", "poblacion"]
-
-
-@dg.op(out={stem: dg.Out() for stem in stems})
+@dg.op(
+    out={stem: dg.Out() for stem in ("viviendas", "ingresos", "hogares", "poblacion")}
+)
 def extract_enigh_census(
-    path_resource: PathResource,
+    enigh_2020: Path,
 ) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, pd.DataFrame]:
-    year = 2020
+    with zipfile.ZipFile(enigh_2020) as archive:
 
-    enigh_path = Path(path_resource.in_path) / "enigh"
+        def read_member(stem: str) -> pd.DataFrame:
+            name = f"conjunto_de_datos_{stem}_enigh_2020_ns"
+            with archive.open(f"{name}/conjunto_de_datos/{name}.csv") as member:
+                return pd.read_csv(member)
 
-    if year == "2018":
-        zf_path = enigh_path / "conjunto_de_datos_enigh_2018_ns_csv.zip"
-    else:
-        zf_path = enigh_path / f"conjunto_de_datos_enigh_ns_{year}_csv.zip"
-
-    out = []
-    with (
-        tempfile.TemporaryDirectory() as tmpdir,
-        zipfile.ZipFile(zf_path, "r") as zf,
-    ):
-        zf.extractall(tmpdir)
-        tmpdir_path = Path(tmpdir)
-
-        for stem in stems:
-            if stem == "vivienda" and year != "2018":
-                stem = "viviendas"  # noqa: PLW2901
-
-            if year == "2022":
-                subdir_name = f"conjunto_de_datos_{stem}_enigh{year}_ns"
-            else:
-                subdir_name = f"conjunto_de_datos_{stem}_enigh_{year}_ns"
-
-            fpath = next(
-                (tmpdir_path / subdir_name / "conjunto_de_datos").glob(
-                    "conjunto_de_datos_*.csv"
-                )
-            )
-            out.append(pd.read_csv(fpath))
-
-    return tuple(out)  # ty:ignore[invalid-return-type]
+        return (
+            read_member("viviendas"),
+            read_member("ingresos"),
+            read_member("hogares"),
+            read_member("poblacion"),
+        )
 
 
 @dg.op
@@ -228,22 +204,3 @@ def merge_dfs(
         .rename(columns={"Ingreso_new": "Ingreso"}, errors="raise")
         .dropna(subset=["Ingreso"])
     )
-
-
-@dg.graph
-def load_survey(
-    met_zone: str, mun_2020_table: None, geo_unit_2020_mun_table: None
-) -> pd.DataFrame:
-    muns = get_muns_from_zone(
-        met_zone,
-        mun_2020_table=mun_2020_table,
-        geo_unit_2020_mun_table=geo_unit_2020_mun_table,
-    )
-
-    enigh_census_map = extract_enigh_census()
-
-    df_folio = process_fol_df(enigh_census_map[0], muns)
-    df_income = process_income_df(enigh_census_map[1])
-    df_home = process_home_df(enigh_census_map[2])
-    df_pop = process_pop_df(enigh_census_map[3])
-    return merge_dfs(df_folio, df_income, df_home, df_pop)

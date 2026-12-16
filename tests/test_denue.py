@@ -2,14 +2,22 @@ from __future__ import annotations
 
 import datetime as dt
 from typing import TYPE_CHECKING
-from zipfile import ZipFile
+from unittest.mock import call, patch
+from zipfile import BadZipFile, ZipFile
 
 import geopandas as gpd
 import pytest
 import yaml
+from pyogrio.errors import FeatureError
 from shapely.geometry import Point
 
-from census_processing.defs.assets.denue import denue_assets, process_denue_path
+import dagster as dg
+from census_processing.defs.assets.denue import (
+    denue_assets,
+    process_denue_path,
+    read_df_fallback,
+)
+from tests.azure_helpers import FakeAzure, input_assets
 from tests.sql_helpers import DBT, render_sql, source_relation, sqlite_database
 
 if TYPE_CHECKING:
@@ -18,8 +26,9 @@ if TYPE_CHECKING:
 EDITIONS = ("2020_11", "2021_11", "2022_11", "2023_11", "2024_11", "2025_05")
 
 
-def test_raw_codes_determine_municipality(tmp_path: Path) -> None:
-    source = gpd.GeoDataFrame(
+@pytest.fixture
+def establishments() -> gpd.GeoDataFrame:
+    return gpd.GeoDataFrame(
         {
             "ID": [562284, 123456],
             "CLEE": ["08028611112", "08037611112"],
@@ -42,13 +51,24 @@ def test_raw_codes_determine_municipality(tmp_path: Path) -> None:
         geometry=[Point(-106.4, 31.7), Point(-106.1, 31.3)],
         crs=4326,
     )
-    folder = tmp_path / "conjunto_de_datos"
-    folder.mkdir()
+
+
+def _write_sector(archive: Path, source: gpd.GeoDataFrame, wrapper: str = "") -> None:
+    root = archive.with_suffix("")
+    folder = root / wrapper / "conjunto_de_datos"
+    folder.mkdir(parents=True)
     source.to_file(folder / "denue.shp", encoding="UTF-8")
-    archive = tmp_path / "denue.zip"
     with ZipFile(archive, "w") as zipped:
         for path in folder.iterdir():
-            zipped.write(path, path.relative_to(tmp_path))
+            zipped.write(path, path.relative_to(root))
+
+
+def test_raw_codes_determine_municipality(
+    tmp_path: Path, establishments: gpd.GeoDataFrame
+) -> None:
+    source = establishments
+    archive = tmp_path / "denue.zip"
+    _write_sector(archive, source)
 
     prepared = process_denue_path(archive)
     assert isinstance(prepared, gpd.GeoDataFrame)
@@ -79,6 +99,80 @@ def test_raw_codes_determine_municipality(tmp_path: Path) -> None:
         "localidad": "Juárez",
         "fecha_alta": dt.date(2014, 12, 1),
     }
+
+
+@pytest.mark.parametrize("edition", EDITIONS)
+def test_denue_release(
+    tmp_path: Path, establishments: gpd.GeoDataFrame, edition: str
+) -> None:
+    inputs = input_assets(tmp_path, "denue")
+    assert set(inputs) == {f"input/denue/{date}" for date in EDITIONS}
+    key = f"input/denue/{edition}"
+    source = inputs[key]
+    assert source.group_names_by_key[source.key] == "input/denue"
+    staging = next(a for a in denue_assets if a.key.path[-1] == edition)
+    assert staging.keys_by_input_name == {"denue_dir": source.key}
+    assert staging.metadata_by_key[staging.key]["table"] == f"denue_{edition}_prepared"
+
+    first = tmp_path / "sector-11.zip"
+    second = tmp_path / "sector-21.zip"
+    _write_sector(first, establishments.head(1))
+    _write_sector(second, establishments.tail(1), "wrapped")
+    other_releases = {
+        f"{other}/{first.name}": b"wrong release" for other in inputs if other != key
+    }
+    azure = FakeAzure(
+        {
+            f"{key}/{first.name}": first.read_bytes(),
+            f"{key}/{second.name}": second.read_bytes(),
+            f"{key}/notes.txt": b"ignored",
+            **other_releases,
+        }
+    )
+    result = dg.materialize(
+        [*inputs.values(), *denue_assets],
+        selection=dg.AssetSelection.assets(staging).upstream(),
+        resources={"azure_blob_storage": azure, "postgres_manager": dg.mem_io_manager},
+    )
+    assert result.output_for_node(source.op.name) == tmp_path / "data" / key
+    mapped = result.output_for_node(f"{staging.node_def.name}.process_denue_path")
+    assert set(mapped) == {"sector_11", "sector_21"}
+    combined = result.output_for_node(staging.node_def.name)
+    assert sorted(combined["id"]) == sorted(establishments["ID"])
+    assert combined.crs.to_epsg() == 6372
+
+
+@pytest.mark.parametrize(
+    ("blobs", "error"),
+    [
+        ({}, dg.Failure),
+        ({"input/denue/2025_05/notes.txt": b"no sectors"}, ValueError),
+        ({"input/denue/2025_05/bad.zip": b"invalid"}, BadZipFile),
+    ],
+)
+def test_denue_rejects_missing_or_invalid_release(
+    tmp_path: Path, blobs: dict[str, bytes], error: type[Exception]
+) -> None:
+    source = input_assets(tmp_path, "denue")["input/denue/2025_05"]
+    staging = next(a for a in denue_assets if a.key.path[-1] == "2025_05")
+    with pytest.raises(error):
+        dg.materialize(
+            [source, staging],
+            resources={
+                "azure_blob_storage": FakeAzure(blobs),
+                "postgres_manager": dg.mem_io_manager,
+            },
+        )
+
+
+def test_denue_retries_feature_errors_with_fiona(
+    tmp_path: Path, establishments: gpd.GeoDataFrame
+) -> None:
+    with patch.object(
+        gpd, "read_file", side_effect=[FeatureError(), establishments]
+    ) as read:
+        assert read_df_fallback(tmp_path) is establishments
+    assert read.call_args_list == [call(tmp_path), call(tmp_path, engine="fiona")]
 
 
 @pytest.mark.parametrize("edition", EDITIONS)

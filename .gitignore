@@ -222,6 +222,9 @@ dagster/*
 cache/
 .vscode
 data/output
+/data/input/
+/.cfc-dagster-utils/azure/
+/.dvc/
 
 # dbt
 dbt/logs/

@@ -11,7 +11,6 @@ import dagster as dg
 from census_processing.defs.assets.scince.common.common_1990_2000 import (
     scince_1990_2000_factory,
 )
-from census_processing.defs.resources import PathResource
 
 
 def get_names_from_archive(arc: cabarchive.CabArchive) -> list[str]:
@@ -235,13 +234,11 @@ def extract_from_archive(arc: cabarchive.CabArchive) -> pd.DataFrame:
     return result
 
 
-@dg.op(ins={"scince_file_dep": dg.In(dagster_type=dg.Nothing)})
-def load_scince_2000(path_resource: PathResource) -> list[pd.DataFrame]:
-    raw_path = Path(path_resource.in_path)
-
+@dg.op
+def load_scince_2000(scince_archive: Path) -> list[pd.DataFrame]:
     df_census_list: list[pd.DataFrame] = []
     with (
-        zipfile.ZipFile(raw_path / "2000" / "censo2000_scince.zip") as f,
+        zipfile.ZipFile(scince_archive) as f,
         tempfile.TemporaryDirectory() as tmpdir,
     ):
         f.extractall(tmpdir)

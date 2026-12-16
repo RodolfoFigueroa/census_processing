@@ -3,6 +3,7 @@ Planeación de Ciudad Juárez (IMIP). Layer labels do not establish survey dates
 """
 
 import re
+from collections.abc import Mapping
 from io import BytesIO
 from pathlib import Path
 from zipfile import BadZipFile, ZipFile
@@ -10,11 +11,7 @@ from zipfile import BadZipFile, ZipFile
 import geopandas as gpd
 import pandas as pd
 
-ARCHIVES = {
-    "preescolar": "Preescolares.zip",
-    "primaria": "Primarias.zip",
-    "secundaria": "Secundarias.zip",
-}
+LEVELS = ("preescolar", "primaria", "secundaria")
 FIELDS = {"ID", "CLAVE", "Turno", "NOMBRE", "DIRECCION", "MODALIDAD", "TALUMNOS"}
 SHIFTS = {"MATUTINO", "VESPERTINO", "NOCTURNO", "DISCONTINUO"}
 
@@ -78,14 +75,15 @@ def _read_points(data: bytes, level: str) -> gpd.GeoDataFrame:
     return projected
 
 
-def read_imip(directory: Path) -> gpd.GeoDataFrame:
+def read_imip(archives: Mapping[str, Path]) -> gpd.GeoDataFrame:
     """Read the three school layers for a single IMIP edition."""
     frames = []
-    for level, name in ARCHIVES.items():
+    for level in LEVELS:
+        path = archives[level]
         try:
-            points = _read_points((directory / name).read_bytes(), level)
+            points = _read_points(path.read_bytes(), level)
         except (BadZipFile, RuntimeError, ValueError) as error:
-            msg = f"{name}: {error}"
+            msg = f"{path.name}: {error}"
             raise ValueError(msg) from error
         # Shapefile FIDs are zero-based. Keep the original ID as a separate field.
         points["source_record"] = points.index + 1

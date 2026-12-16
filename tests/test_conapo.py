@@ -7,11 +7,14 @@ import pandas as pd
 import pytest
 from openpyxl import Workbook
 
+import dagster as dg
+from census_processing.defs.assets.conapo import conapo_mun_prepared
 from census_processing.readers.conapo import (
     CONAPO_ARCHIVE,
     CONAPO_WORKBOOK,
     read_conapo_archive,
 )
+from tests.azure_helpers import FakeAzure, input_assets
 
 HEADER = ("CLAVE", "NOM_MUN", "AÑO", "POB_MIT_MUN")
 
@@ -41,6 +44,30 @@ def write_archive(
         for member in members:
             archive.writestr(member, buffer.getvalue())
     return path
+
+
+def test_conapo_materializes_and_reads_archive(tmp_path: Path) -> None:
+    source = write_archive(tmp_path, [(1001, "A", 1990, 10)])
+    blob = f"input/{CONAPO_ARCHIVE}"
+    asset = input_assets(tmp_path, "conapo")["input/conapo"]
+    assert asset.group_names_by_key[asset.key] == "input/conapo"
+    result = dg.materialize(
+        [asset, conapo_mun_prepared],
+        resources={
+            "azure_blob_storage": FakeAzure({blob: source.read_bytes()}),
+            "postgres_manager": dg.mem_io_manager,
+        },
+    )
+    path = result.output_for_node(asset.op.name)
+    assert path == tmp_path / "data" / blob
+    assert path.read_bytes() == source.read_bytes()
+    frame = result.output_for_node(conapo_mun_prepared.op.name)
+    assert frame.to_dict("records") == [
+        {"cvegeo": "01001", "year": 1990, "pob_mit_mun": 10}
+    ]
+    (event,) = result.asset_materializations_for_node(asset.op.name)
+    assert event.metadata["download_policy"].value == "if_changed"
+    assert event.metadata["verification_policy"].value == "checksum"
 
 
 def test_reader_preserves_population_and_all_years(tmp_path: Path) -> None:

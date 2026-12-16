@@ -5,25 +5,24 @@ from pathlib import Path
 import geopandas as gpd
 
 import dagster as dg
-from census_processing.defs.resources import PathResource
 
 
 def mesh_factory(level: int) -> dg.AssetsDefinition:
     @dg.asset(
         key=["staging", "mesh", f"level_{level}"],
-        deps=[["input", "mesh"]],
+        ins={"mesh_zip": dg.AssetIn(key=["input", "mesh"])},
         io_manager_key="postgres_manager",
         group_name="staging/mesh",
         metadata={"table": f"mesh_level_{level}_prepared", "schema": "staging"},
     )
-    def _asset(path_resource: PathResource) -> gpd.GeoDataFrame:
+    def _asset(mesh_zip: Path) -> gpd.GeoDataFrame:
         if level < 4 or level > 10:
             err = f"Invalid mesh level: {level}. Valid levels are between 4 and 10."
             raise ValueError(err)
 
         with (
             tempfile.TemporaryDirectory() as tmpdir,
-            zipfile.ZipFile(Path(path_resource.in_path) / "889463868842_gpk.zip") as zf,
+            zipfile.ZipFile(mesh_zip) as zf,
         ):
             zf.extractall(tmpdir)
             tmpdir_path = Path(tmpdir)

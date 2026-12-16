@@ -1,5 +1,0 @@
-[core]
-    remote = azure_remote
-    autostage = true
-['remote "azure_remote"']
-    url = azure://census-processing

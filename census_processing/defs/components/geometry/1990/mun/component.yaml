@@ -1,7 +1,9 @@
-type: cfc_dagster_utils.components.dvc.DvcInputComponent
+type: cfc_dagster_utils.components.azure.AzureBlobInputComponent
 attributes:
   key: input/1990/geometry/mun
-  dvc_file: data/input/1990/muni_1990gw.zip.dvc
+  container: census-processing
+  blob: input/1990/muni_1990gw.zip
+  destination: data/input/1990/muni_1990gw.zip
 post_processing:
   assets:
     - attributes:

@@ -8,7 +8,6 @@ from census_processing.defs.assets.education.centros_trabajo import (
     sep_centros_trabajo_prepared,
 )
 from census_processing.defs.assets.education.formato_911 import sep_formato_911_prepared
-from census_processing.defs.resources import PathResource
 from tests.centros_trabajo_helpers import write_catalogue
 from tests.education_sql import report_sql, stage_education
 from tests.formato_911_helpers import write_archive
@@ -17,9 +16,15 @@ from tests.sql_helpers import DBT, render_sql, sqlite_database
 EDUCATION = DBT / "models/education"
 
 
-def _lookup(resource: PathResource) -> list[dict[str, object]]:
-    reports = sep_formato_911_prepared(path_resource=resource)
-    entries = sep_centros_trabajo_prepared(path_resource=resource)
+def _lookup(
+    *,
+    zip_2024_2025: Path,
+    zip_2025_2026: Path,
+    catalogue_2024: Path,
+    catalogue_2025: Path,
+) -> list[dict[str, object]]:
+    reports = sep_formato_911_prepared(zip_2024_2025, zip_2025_2026)
+    entries = sep_centros_trabajo_prepared(catalogue_2024, catalogue_2025)
     assert isinstance(reports, pd.DataFrame)
     assert isinstance(entries, gpd.GeoDataFrame)
     with sqlite_database() as connection:
@@ -51,7 +56,6 @@ def _lookup(resource: PathResource) -> list[dict[str, object]]:
 
 
 def test_consumer_lookup_by_edition_and_shift(tmp_path: Path) -> None:
-    resource = PathResource(in_path=str(tmp_path), config_path=str(tmp_path))
     shifts = [
         {"AULA_AEXI": "6", "AULA_U_T": "6", "GPOS_T": "6", "INSC_T": "53"},
         {
@@ -73,12 +77,12 @@ def test_consumer_lookup_by_edition_and_shift(tmp_path: Path) -> None:
     }
     later = {"cv_cct": "02LATER", "latitud": "20"}
     invalid = {"longitud": "0"}
-    write_archive(tmp_path, "I2425", shifts)
-    write_archive(tmp_path, "I2526", [{}, conafe])
-    write_catalogue(tmp_path, 2024, [{"inmueble_cv_mun": "999"}])
-    write_catalogue(tmp_path, 2025, [invalid, later])
-
-    rows = _lookup(resource)
+    rows = _lookup(
+        zip_2024_2025=write_archive(tmp_path, "I2425", shifts),
+        zip_2025_2026=write_archive(tmp_path, "I2526", [{}, conafe]),
+        catalogue_2024=write_catalogue(tmp_path, 2024, [{"inmueble_cv_mun": "999"}]),
+        catalogue_2025=write_catalogue(tmp_path, 2025, [invalid, later]),
+    )
     morning, afternoon, unmatched, unusable, located = rows
     assert all(r["geometry"] == r["published_geometry"] for r in rows)
     assert all(r["location_status"] == "unassessed" for r in rows)
@@ -110,7 +114,6 @@ def test_consumer_lookup_by_edition_and_shift(tmp_path: Path) -> None:
 
 
 def test_classroom_flags_independent_of_location(tmp_path: Path) -> None:
-    resource = PathResource(in_path=str(tmp_path), config_path=str(tmp_path))
     conafe = {
         "ENTIDAD": "8",
         "MUNICIPIO": "37",
@@ -126,12 +129,12 @@ def test_classroom_flags_independent_of_location(tmp_path: Path) -> None:
     }
     outside = conafe | {"ENTIDAD": "01", "CLAVECCT": "01TEST0001"}
     preschool = outside | {"NIVEL": "PREESCOLAR", "SUBNIVEL": "PREESCOLAR CONAFE"}
-    write_archive(tmp_path, "I2425", [outside, preschool])
-    write_archive(tmp_path, "I2526", [conafe])
-    write_catalogue(tmp_path, 2024, [{}])
-    write_catalogue(tmp_path, 2025, [{"cv_cct": "08TEST0001"}])
-
-    rows = _lookup(resource)
+    rows = _lookup(
+        zip_2024_2025=write_archive(tmp_path, "I2425", [outside, preschool]),
+        zip_2025_2026=write_archive(tmp_path, "I2526", [conafe]),
+        catalogue_2024=write_catalogue(tmp_path, 2024, [{}]),
+        catalogue_2025=write_catalogue(tmp_path, 2025, [{"cv_cct": "08TEST0001"}]),
+    )
     assert rows[2]["location_status"] == "unresolved"
     assert rows[2]["location_reason"] == "outside_municipality"
     assert rows[2]["published_geometry"] == rows[0]["geometry"]

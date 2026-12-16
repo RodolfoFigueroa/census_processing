@@ -2,13 +2,18 @@ import struct
 import subprocess
 from collections.abc import Sequence
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, call
 from zipfile import ZipFile
 
 import pandas as pd
 import pytest
 
+import dagster as dg
+from census_processing.defs.assets.scince.common import common_2010_2020
+from census_processing.defs.assets.scince.scince_2010 import scince_2010_assets
+from census_processing.defs.assets.scince.scince_2020 import scince_2020_assets
 from census_processing.readers import scince
+from tests.azure_helpers import FakeAzure, input_assets
 
 IDENTIFIER = "010010001001A"
 FIELDS = (("CVEGEO", "C", 13), ("POB1", "N", 24), ("POB1_R", "N", 24))
@@ -130,6 +135,45 @@ def write_archive(directory: Path, year: int, level: str) -> None:
                     )
         else:
             archive.writestr("SCINCE2020_DATOS_01.exe", b"installer fixture")
+
+
+@pytest.mark.parametrize("year", [2010, 2020])
+def test_levels_share_one_state_collection(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, year: int
+) -> None:
+    prefix = f"input/{year}/scince/"
+    template = (
+        "{:02d}_SCINCE_zip.zip" if year == 2010 else "SCINCE2020_DATOS_{:02d}.zip"
+    )
+    names = {template.format(state) for state in range(1, 33)}
+    source = input_assets(tmp_path, f"scince/{year}")[f"input/{year}/scince"]
+    assert source.group_names_by_key[source.key] == f"input/{year}"
+    readers = {2010: scince_2010_assets, 2020: scince_2020_assets}[year]
+    load = Mock(return_value=pd.DataFrame({"cvegeo": ["01"]}))
+    monkeypatch.setattr(common_2010_2020, "load_scince", load)
+    result = dg.materialize(
+        [source, *readers],
+        resources={
+            "azure_blob_storage": FakeAzure(
+                {prefix + name: name.encode() for name in names}
+            ),
+            "postgres_manager": dg.mem_io_manager,
+        },
+    )
+    directory = result.output_for_node(source.op.name)
+    assert directory == tmp_path / "data" / prefix
+    assert {path.name for path in directory.iterdir()} == names
+    assert load.call_count == len(IDS)
+    load.assert_has_calls(
+        [call(directory, year, level) for level in IDS], any_order=True
+    )
+
+
+def test_missing_scince_theme_fails(tmp_path: Path) -> None:
+    with ZipFile(tmp_path / "01_SCINCE_zip.zip", "w") as archive:
+        archive.writestr("01/estatal.dbf", dbf_bytes())
+    with pytest.raises(KeyError, match="desarrollo_social"):
+        scince.load_scince(tmp_path, 2010, "ent")
 
 
 @pytest.mark.parametrize("year", [2010, 2020])

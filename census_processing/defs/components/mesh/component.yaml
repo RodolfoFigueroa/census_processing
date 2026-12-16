@@ -1,7 +1,9 @@
-type: cfc_dagster_utils.components.dvc.DvcInputComponent
+type: cfc_dagster_utils.components.azure.AzureBlobInputComponent
 attributes:
   key: input/mesh
-  dvc_file: data/input/889463868842_gpk.zip.dvc
+  container: census-processing
+  blob: input/889463868842_gpk.zip
+  destination: data/input/889463868842_gpk.zip
 post_processing:
   assets:
     - attributes:

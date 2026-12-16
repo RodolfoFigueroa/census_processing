@@ -1,7 +1,9 @@
-type: cfc_dagster_utils.components.dvc.DvcInputComponent
+type: cfc_dagster_utils.components.azure.AzureBlobInputComponent
 attributes:
   key: input/2000/scince
-  dvc_file: data/input/2000/censo2000_scince.zip.dvc
+  container: census-processing
+  blob: input/2000/censo2000_scince.zip
+  destination: data/input/2000/censo2000_scince.zip
 post_processing:
   assets:
     - attributes:

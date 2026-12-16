@@ -1,7 +1,9 @@
-type: cfc_dagster_utils.components.dvc.DvcInputComponent
+type: cfc_dagster_utils.components.azure.AzureBlobInputComponent
 attributes:
   key: input/1990/scince
-  dvc_file: data/input/1990/SCINCE1990.rar.dvc
+  container: census-processing
+  blob: input/1990/SCINCE1990.rar
+  destination: data/input/1990/SCINCE1990.rar
 post_processing:
   assets:
     - attributes:

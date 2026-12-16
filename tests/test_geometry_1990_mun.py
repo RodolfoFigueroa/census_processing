@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 from unittest.mock import MagicMock
+from zipfile import ZipFile
 
 import geopandas as gpd
 import pytest
@@ -15,7 +16,6 @@ from census_processing.defs.ops.geometry import (
     dissolve_geometry_prefix,
     get_loc_geometry_from_agebs,
 )
-from census_processing.defs.resources import PathResource
 from tests.sql_helpers import DBT, render_sql, sqlite_database, sqlite_sql
 
 if TYPE_CHECKING:
@@ -32,19 +32,17 @@ def municipality_parts() -> gpd.GeoDataFrame:
     )
 
 
-def test_zip_loading_and_dissolve(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_zip_loading_and_dissolve(tmp_path: Path) -> None:
     parts = municipality_parts()
-    read = MagicMock(return_value=parts.rename(columns={"cvegeo": "CLAVE"}))
-    monkeypatch.setattr(mun.gpd, "read_file", read)
-    output = mun.geometry_1990_mun(
-        PathResource(in_path=str(tmp_path), config_path=str(tmp_path))
+    parts.rename(columns={"cvegeo": "CLAVE"}).to_file(
+        tmp_path / "muni_1990gw.shp", index=False
     )
+    geometry_zip = tmp_path / "boundaries.zip"
+    with ZipFile(geometry_zip, "w") as archive:
+        for path in tmp_path.glob("muni_1990gw.*"):
+            archive.write(path, path.name)
+    output = mun.geometry_1990_mun(geometry_zip)
     assert isinstance(output, gpd.GeoDataFrame)
-    assert read.call_args.args == (
-        f"/vsizip/{tmp_path}/1990/muni_1990gw.zip/muni_1990gw.shp",
-    )
     assert list(output.columns) == ["cvegeo", "geometry"]
     assert list(output.cvegeo) == ["01001", "01002", "02001"]
     assert output.crs is not None

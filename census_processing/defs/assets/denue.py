@@ -10,7 +10,6 @@ from pyogrio.errors import DataSourceError, FeatureError
 
 import dagster as dg
 from census_processing.defs.assets.common import concat_geodataframes
-from census_processing.defs.resources import PathResource
 from census_processing.types import DenueYearsT
 
 DENUE_DATES = get_args(DenueYearsT)
@@ -21,17 +20,14 @@ def get_denue_paths_factory(
 ) -> dg.OpDefinition:
     @dg.op(
         name=f"get_denue_paths_{date}",
-        ins={"denue_dir_dep": dg.In(dagster_type=dg.Nothing)},
         out=dg.DynamicOut(),
     )
-    def _op(path_resource: PathResource) -> Iterator[dg.DynamicOutput[Path]]:
-        denue_path = Path(path_resource.in_path) / "denue" / date
-
-        if not denue_path.exists():
-            err = f"Denue path {denue_path} does not exist"
+    def _op(denue_dir: Path) -> Iterator[dg.DynamicOutput[Path]]:
+        if not denue_dir.is_dir():
+            err = f"Missing DENUE directory: {denue_dir}"
             raise FileNotFoundError(err)
 
-        for path in denue_path.glob("*.zip"):
+        for path in denue_dir.glob("*.zip"):
             yield dg.DynamicOutput(path, mapping_key=path.stem.replace("-", "_"))
 
     return _op
@@ -94,12 +90,12 @@ def process_denue_path(path: Path) -> gpd.GeoDataFrame:
 def denue_factory(date: DenueYearsT) -> dg.AssetsDefinition:
     @dg.graph_asset(
         key=["staging", "denue", date],
-        ins={"denue_dir_dep": dg.AssetIn(key=["input", "denue", date])},
+        ins={"denue_dir": dg.AssetIn(key=["input", "denue", date])},
         metadata={"schema": "staging", "table": f"denue_{date}_prepared"},
         group_name="staging/denue",
     )
-    def _asset(denue_dir_dep: None) -> gpd.GeoDataFrame:
-        denue_paths = get_denue_paths_op_map[date](denue_dir_dep=denue_dir_dep)
+    def _asset(denue_dir: Path) -> gpd.GeoDataFrame:
+        denue_paths = get_denue_paths_op_map[date](denue_dir)
         return concat_geodataframes(denue_paths.map(process_denue_path).collect())
 
     return _asset

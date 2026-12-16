@@ -7,7 +7,6 @@ import geopandas as gpd
 import pandas as pd
 
 import dagster as dg
-from census_processing.defs.resources import PathResource
 
 SUFFIX_MAP = {
     "ent": ["ent"],
@@ -23,18 +22,19 @@ def geometry_2020_factory(
 ) -> dg.AssetsDefinition:
     @dg.asset(
         key=["staging", "2020", "geometry", f"{level}"],
-        deps=[["input", "2020", "geometry"]],
+        ins={"geometry_dir": dg.AssetIn(key=["input", "2020", "geometry"])},
         io_manager_key="postgres_manager",
         metadata={"schema": "staging", "table": f"geometry_2020_{level}_prepared"},
         group_name="staging/2020/geometry",
     )
-    def _asset(path_resource: PathResource) -> gpd.GeoDataFrame:
-        raw_path = Path(path_resource.in_path)
-
+    def _asset(geometry_dir: Path) -> gpd.GeoDataFrame:
         df_geoms_list: list[gpd.GeoDataFrame] = []
         for i in range(1, 33):
-            root_dir = raw_path / "2020" / "geom"
-            compressed_path = next(root_dir.glob(f"{i:02d}_*.zip"))
+            pattern = f"{i:02d}_*.zip"
+            compressed_path = next(geometry_dir.glob(pattern), None)
+            if compressed_path is None:
+                msg = f"Missing state archive: {geometry_dir / pattern}"
+                raise FileNotFoundError(msg)
 
             with (
                 tempfile.TemporaryDirectory() as tmpdir,

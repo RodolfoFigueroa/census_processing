@@ -56,7 +56,7 @@ def _load(root: Path, *rows: dict[str, str]) -> gpd.GeoDataFrame:
         writer = csv.DictWriter(file, FIELDS)
         writer.writeheader()
         writer.writerows(rows)
-    paths = PathResource(in_path=str(root), config_path=str(root))
+    paths = PathResource(config_path=str(root))
     result = location_corrections_prepared(path_resource=paths)
     assert isinstance(result, gpd.GeoDataFrame)
     return result
@@ -88,7 +88,7 @@ def test_asset_source_and_empty_schema(tmp_path: Path) -> None:
         header = stream.readline()
     (tmp_path / CSV).parent.mkdir()
     (tmp_path / CSV).write_text(header)
-    paths = PathResource(in_path=str(DBT.parent), config_path=str(tmp_path))
+    paths = PathResource(config_path=str(tmp_path))
     empty = asset(path_resource=paths)
     assert isinstance(empty, gpd.GeoDataFrame)
     assert empty.empty
@@ -128,7 +128,7 @@ def test_invalid_fields(tmp_path: Path, field: str, value: str) -> None:
 
 
 def test_missing_malformed_and_contradictory_csv(tmp_path: Path) -> None:
-    paths = PathResource(in_path=str(tmp_path), config_path=str(tmp_path))
+    paths = PathResource(config_path=str(tmp_path))
     with pytest.raises(FileNotFoundError):
         location_corrections_prepared(path_resource=paths)
     for alternate in (REVIEW, REVIEW | {"latitude": "31.76"}):

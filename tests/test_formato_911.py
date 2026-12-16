@@ -7,7 +7,6 @@ import yaml
 
 import dagster as dg
 from census_processing.defs.assets.education.formato_911 import sep_formato_911_prepared
-from census_processing.defs.resources import PathResource
 from census_processing.readers.formato_911 import (
     EDITIONS,
     KEY,
@@ -95,11 +94,10 @@ def test_dictionaries_must_agree(tmp_path: Path, changed: str) -> None:
         dictionary[0] = ("ENTIDAD", "NUEVO SIGNIFICADO")
     else:
         dictionary.append(dictionary[0])
-    resource = PathResource(in_path=str(tmp_path), config_path=str(tmp_path))
-    write_archive(tmp_path, "I2425", [{}])
-    write_archive(tmp_path, "I2526", [{}], dictionary=dictionary)
+    earlier = write_archive(tmp_path, "I2425", [{}])
+    later = write_archive(tmp_path, "I2526", [{}], dictionary=dictionary)
     with pytest.raises(ValueError, match=r"ENTIDAD|duplicate.*entidad"):
-        sep_formato_911_prepared(path_resource=resource)
+        sep_formato_911_prepared(zip_2025_2026=later, zip_2024_2025=earlier)
 
 
 @pytest.mark.parametrize(
@@ -133,29 +131,30 @@ def test_duplicate_key_identifies_conflicting_record(tmp_path: Path) -> None:
 
 
 def test_staging_combines_geographic_fields_into_locality_key(tmp_path: Path) -> None:
-    resource = PathResource(in_path=str(tmp_path), config_path=str(tmp_path))
-    write_archive(
+    earlier = write_archive(
         tmp_path, "I2425", [{"ENTIDAD": "8", "MUNICIPIO": "37", "LOCALIDAD": "1"}]
     )
-    write_archive(
+    later = write_archive(
         tmp_path, "I2526", [{"ENTIDAD": "01", "MUNICIPIO": "002", "LOCALIDAD": "0643"}]
     )
-    reports = sep_formato_911_prepared(path_resource=resource)
+    reports = sep_formato_911_prepared(zip_2025_2026=later, zip_2024_2025=earlier)
     assert isinstance(reports, pd.DataFrame)
+    reordered = sep_formato_911_prepared(zip_2024_2025=earlier, zip_2025_2026=later)
+    assert isinstance(reordered, pd.DataFrame)
+    pd.testing.assert_frame_equal(reports, reordered)
     assert tuple(reports.columns) == STAGED_FIELDS
     assert reports["cve_loc"].tolist() == ["080370001", "010020643"]
 
 
 def test_complete_replacement_preserves_all_levels_and_shifts(tmp_path: Path) -> None:
-    resource = PathResource(in_path=str(tmp_path), config_path=str(tmp_path))
     rows = [
         {"NIVEL": "INICIAL"},
         {"NIVEL": "PREESCOLAR"},
         {"NIVEL": "PREESCOLAR", "TURNO": "2"},
     ]
-    write_archive(tmp_path, "I2425", rows)
-    write_archive(tmp_path, "I2526", [{"INSC_T": "27"}])
-    first = sep_formato_911_prepared(path_resource=resource)
+    earlier = write_archive(tmp_path, "I2425", rows)
+    later = write_archive(tmp_path, "I2526", [{"INSC_T": "27"}])
+    first = sep_formato_911_prepared(zip_2025_2026=later, zip_2024_2025=earlier)
     assert isinstance(first, pd.DataFrame)
     assert first["nivel"].tolist() == [
         "INICIAL",
@@ -165,9 +164,9 @@ def test_complete_replacement_preserves_all_levels_and_shifts(tmp_path: Path) ->
     ]
     assert first["turno"].tolist() == ["1", "1", "2", "1"]
     assert not first.duplicated(KEY).any()
-    write_archive(tmp_path, "I2425", rows[::-1])
-    write_archive(tmp_path, "I2526", [{"INSC_T": "28"}])
-    second = sep_formato_911_prepared(path_resource=resource)
+    earlier = write_archive(tmp_path, "I2425", rows[::-1])
+    later = write_archive(tmp_path, "I2526", [{"INSC_T": "28"}])
+    second = sep_formato_911_prepared(zip_2025_2026=later, zip_2024_2025=earlier)
     assert isinstance(second, pd.DataFrame)
     assert first.loc[3, "insc_t"] == 27
     first.loc[3, "insc_t"] = 28
@@ -180,8 +179,8 @@ def test_complete_replacement_preserves_all_levels_and_shifts(tmp_path: Path) ->
 def test_staging_metadata_and_dependencies() -> None:
     asset = sep_formato_911_prepared
     assert asset.key == dg.AssetKey(["staging", "education", "formato_911"])
-    assert asset.asset_deps[asset.key] == {
-        dg.AssetKey(["input", "sep", "formato_911", year])
+    assert asset.keys_by_input_name == {
+        f"zip_{year}": dg.AssetKey(["input", "sep", "formato_911", year])
         for year in ("2024_2025", "2025_2026")
     }
     assert asset.get_io_manager_key_for_asset_key(asset.key) == "postgres_manager"

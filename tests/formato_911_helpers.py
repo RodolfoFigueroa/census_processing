@@ -76,7 +76,7 @@ def write_archive(
     """Write a synthetic school year. Each row overrides uppercase SEP fields."""
     year, encoding, statistics, workbook_name = SOURCES[period]
     folder = f"EB inicio de cursos {year} CSV"
-    path = directory / "sep" / f"{folder}.zip"
+    path = directory / period / "reports.zip"
     path.parent.mkdir(exist_ok=True)
     defaults = {
         "PERIODO": period,

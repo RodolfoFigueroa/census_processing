@@ -1,7 +1,9 @@
-type: cfc_dagster_utils.components.dvc.DvcInputComponent
+type: cfc_dagster_utils.components.azure.AzureBlobInputComponent
 attributes:
   key: input/1990/census
-  dvc_file: data/input/1990/ITER_NALTXT90.txt.dvc
+  container: census-processing
+  blob: input/1990/ITER_NALTXT90.txt
+  destination: data/input/1990/ITER_NALTXT90.txt
 post_processing:
   assets:
     - attributes:

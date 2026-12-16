@@ -7,7 +7,6 @@ import pandas as pd
 import pyarrow as pa
 import pyarrow.csv as arrow_csv
 
-EDITIONS = {2024: "Catalogo_SIC_2024.csv", 2025: "CNCT_DA_2025_13112025.csv"}
 RENAMES_2025 = {
     "inmueble_latitud": "latitud",
     "inmueble_longitud": "longitud",
@@ -31,7 +30,7 @@ def _points(frame: pd.DataFrame) -> gpd.GeoSeries:
 
 
 def read_catalogue(path: Path, year: int) -> gpd.GeoDataFrame:
-    """Read an entire SEP directory edition, preserving the published text."""
+    """Read an entire SEP catalogue edition, preserving the published text."""
     with path.open(encoding="utf-8-sig", newline="") as stream:
         header = next(csv.reader(stream), [])
     aliases = RENAMES_2025 if year == 2025 else {}

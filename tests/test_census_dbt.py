@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import pytest
 import yaml
 
@@ -13,8 +15,10 @@ from tests.sql_helpers import DBT, render_sql, sqlite_database
 
 @pytest.mark.parametrize("year", [2010, 2020])
 def test_models_render_and_ingestion_dependencies_match_sources(year: int) -> None:
-    for family in ("census", "scince", "geo_unit", "staging/census", "staging/scince"):
-        for path in (DBT / "models" / family / str(year)).rglob("*.sql"):
+    for family in ("census", "scince", "geo_unit"):
+        models = list((DBT / "models" / family / str(year)).rglob("*.sql"))
+        assert models, (family, year)
+        for path in models:
             assert render_sql(path.read_text()), path
 
     assets = {
@@ -22,9 +26,9 @@ def test_models_render_and_ingestion_dependencies_match_sources(year: int) -> No
         "scince": {2010: scince_2010_assets, 2020: scince_2020_assets}[year],
     }
     for family, definitions in assets.items():
-        source = yaml.safe_load(
-            (DBT / "models" / "staging" / family / "sources.yml").read_text()
-        )["sources"][0]
+        source = yaml.safe_load((DBT / "models" / family / "sources.yml").read_text())[
+            "sources"
+        ][0]
         tables = {table["name"]: table for table in source["tables"]}
         input_name = "demography" if family == "census" else "scince"
         for asset in definitions:
@@ -33,9 +37,11 @@ def test_models_render_and_ingestion_dependencies_match_sources(year: int) -> No
             table = tables[metadata["table"]]
             assert source["schema"] == metadata["schema"]
             assert dg.AssetKey(table["config"]["meta"]["dagster"]["asset_key"]) == key
-            assert asset.asset_deps[key] == {
-                dg.AssetKey(["input", str(year), input_name])
-            }
+            upstream = dg.AssetKey(["input", str(year), input_name])
+            assert asset.asset_deps[key] == {upstream}
+            argument = f"{family}_dir"
+            assert asset.keys_by_input_name == {argument: upstream}
+            assert asset.op.input_def_named(argument).dagster_type.typing_type is Path
 
 
 @pytest.mark.parametrize("source", ["census", "scince"])

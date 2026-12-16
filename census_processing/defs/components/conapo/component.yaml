@@ -1,7 +1,9 @@
-type: cfc_dagster_utils.components.dvc.DvcInputComponent
+type: cfc_dagster_utils.components.azure.AzureBlobInputComponent
 attributes:
   key: input/conapo
-  dvc_file: data/input/00_Republica_mexicana.zip.dvc
+  container: census-processing
+  blob: input/00_Republica_mexicana.zip
+  destination: data/input/00_Republica_mexicana.zip
 post_processing:
   assets:
     - attributes:

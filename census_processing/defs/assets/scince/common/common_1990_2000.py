@@ -1,4 +1,5 @@
 from collections.abc import Sequence
+from pathlib import Path
 from typing import Literal
 
 import pandas as pd
@@ -25,15 +26,11 @@ def scince_1990_2000_factory(
 ) -> dg.AssetsDefinition:
     @dg.graph_asset(
         key=["staging", str(year), "scince"],
-        ins={
-            "scince_file_dep": dg.AssetIn(
-                key=["input", str(year), "scince"], dagster_type=dg.Nothing
-            )
-        },
+        ins={"scince_archive": dg.AssetIn(key=["input", str(year), "scince"])},
         metadata={"schema": "staging", "table": f"scince_{year}_prepared"},
         group_name=f"staging/{year}",
     )
-    def _asset(scince_file_dep: None) -> pd.DataFrame:
-        return concat_and_clean_scince_dataframes(load_scince_op(scince_file_dep))
+    def _asset(scince_archive: Path) -> pd.DataFrame:
+        return concat_and_clean_scince_dataframes(load_scince_op(scince_archive))
 
     return _asset

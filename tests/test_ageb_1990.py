@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import shutil
 import struct
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
@@ -29,7 +28,6 @@ from census_processing.defs.assets.geometry.geometry_1990.scince import (
 from census_processing.defs.assets.geometry.geometry_1990.zip import (
     load_geometry_zip,
 )
-from census_processing.defs.resources import PathResource
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -57,7 +55,6 @@ def identity_projection(
 
 @dataclass
 class Inputs:
-    path_resource: PathResource
     geometry_zip: Path
     scince_rar: Path
     map_path: Path
@@ -65,16 +62,7 @@ class Inputs:
 
 
 @pytest.fixture
-def path_resource(tmp_path: Path) -> PathResource:
-    return PathResource(
-        in_path=str(tmp_path), out_path=str(tmp_path), config_path=str(tmp_path)
-    )
-
-
-@pytest.fixture
-def inputs(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, path_resource: PathResource
-) -> Inputs:
+def inputs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Inputs:
     labels = ["001-0", "002-0", "003-0", "004-0", "005-A", "006-0", "008-0"]
     polygons = [
         box(500000 + i * 200, 2000000, 500100 + i * 200, 2000100)
@@ -109,23 +97,26 @@ def inputs(
     shp_dir = tmp_path / "shapefile"
     shp_dir.mkdir()
     primary.to_file(shp_dir / "AGEB's_90_aj.shp", index=False)
-    year_path = tmp_path / "1990"
-    year_path.mkdir()
-    geometry_zip = year_path / "AGEBs 90_TecMonty_aj.zip"
+    geometry_zip = tmp_path / "primary" / "boundaries.zip"
+    geometry_zip.parent.mkdir()
     with ZipFile(geometry_zip, "w") as archive:
         for path in shp_dir.iterdir():
             archive.write(path, f"AGEBs 90_TecMonty_aj/{path.name}")
-    scince_rar = year_path / "SCINCE1990.rar"
-    scince_rar.touch()
+    scince_rar = tmp_path / "fallback" / "maps.rar"
+    scince_rar.parent.mkdir()
+    with ZipFile(scince_rar, "w") as archive:
+        for path in map_path.parent.iterdir():
+            archive.write(path, path.relative_to(tmp_path / "source"))
     extracted: list[Path] = []
 
-    def extract(_source: Path, destination: Path) -> None:
+    def extract(source: Path, destination: Path) -> None:
         extracted.append(destination)
-        shutil.copytree(tmp_path / "source/SCINCE", destination / "SCINCE")
+        with ZipFile(source) as archive:
+            archive.extractall(destination)
 
     monkeypatch.setattr(scince, "extract_geometry_archive", extract)
     monkeypatch.setattr(loader, "project_boundaries", identity_projection)
-    return Inputs(path_resource, geometry_zip, scince_rar, map_path, extracted)
+    return Inputs(geometry_zip, scince_rar, map_path, extracted)
 
 
 def test_zip_loader_is_independent_of_scince(inputs: Inputs) -> None:
@@ -143,7 +134,7 @@ def test_combined_geometry_preserves_zip_rows_and_aligns_missing_agebs(
     inputs: Inputs,
 ) -> None:
     primary = load_geometry_zip(inputs.geometry_zip)
-    output = load_1990_ageb_geometries(path_resource=inputs.path_resource)
+    output = load_1990_ageb_geometries(inputs.geometry_zip, inputs.scince_rar)
     assert isinstance(output, gpd.GeoDataFrame)
     result = output.set_index("cvegeo")
     assert set(result.index) == {
@@ -156,6 +147,18 @@ def test_combined_geometry_preserves_zip_rows_and_aligns_missing_agebs(
     assert fallback.equals(box(500810, 1999985, 500910, 2000085))
     assert result.loc[PREFIX + "0070", "geometry"] is None
     assert all(not path.exists() for path in inputs.extracted)
+
+
+def test_combined_geometry_requires_zip(inputs: Inputs) -> None:
+    inputs.geometry_zip.unlink()
+    with pytest.raises(RuntimeError, match=r"boundaries\.zip"):
+        load_1990_ageb_geometries(inputs.geometry_zip, inputs.scince_rar)
+
+
+def test_combined_geometry_requires_scince(inputs: Inputs) -> None:
+    inputs.scince_rar.unlink()
+    with pytest.raises(FileNotFoundError, match=r"maps\.rar"):
+        load_1990_ageb_geometries(inputs.geometry_zip, inputs.scince_rar)
 
 
 def test_scince_loading_is_independent_of_zip(inputs: Inputs) -> None:

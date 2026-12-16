@@ -57,8 +57,6 @@ HEADERS = {
     2025: {name: RENAMES_2025.get(name.lower(), name.lower()) for name in _HEADER_2025},
 }
 
-FILES = {2024: "Catalogo_SIC_2024.csv", 2025: "CNCT_DA_2025_13112025.csv"}
-
 
 def write_catalogue(
     directory: Path,
@@ -68,7 +66,7 @@ def write_catalogue(
     header: Sequence[str] | None = None,
 ) -> Path:
     """Write either SEP edition from overrides using canonical lowercase names."""
-    path = directory / "sep" / FILES[year]
+    path = directory / str(year) / "catalogue.csv"
     path.parent.mkdir(exist_ok=True)
     fields = HEADERS[year]
     names = list(fields) if header is None else header

@@ -10,7 +10,6 @@ import dagster as dg
 from census_processing.defs.assets.education.centros_trabajo import (
     sep_centros_trabajo_prepared,
 )
-from census_processing.defs.resources import PathResource
 from census_processing.readers.centros_trabajo import read_catalogue
 from tests.centros_trabajo_helpers import FIELDS, HEADERS, RAW_FIELDS, write_catalogue
 from tests.sql_helpers import DBT
@@ -41,7 +40,7 @@ def test_staging_preserves_cct_and_physical_location(tmp_path: Path) -> None:
         "inmueble_cv_mun": "999",
         "inmueble_cv_loc": "0001",
     }
-    write_catalogue(tmp_path, 2024, [earlier], header=RAW_FIELDS[::-1])
+    first = write_catalogue(tmp_path, 2024, [earlier], header=RAW_FIELDS[::-1])
     later = row | {"c_nombre": "Oficina", "latitud": ""}
     header = list(reversed(HEADERS[2025]))
     assert len(header) == 38
@@ -56,10 +55,14 @@ def test_staging_preserves_cct_and_physical_location(tmp_path: Path) -> None:
         "C_TURNO_02": "c_turno_2",
         "C_TURNO_03": "c_turno_3",
     }
-    write_catalogue(tmp_path, 2025, [later], header=header)
-    resource = PathResource(in_path=str(tmp_path), config_path=str(tmp_path))
-    frame = sep_centros_trabajo_prepared(path_resource=resource)
+    second = write_catalogue(tmp_path, 2025, [later], header=header)
+    frame = sep_centros_trabajo_prepared(catalogue_2025=second, catalogue_2024=first)
     assert isinstance(frame, gpd.GeoDataFrame)
+    reordered = sep_centros_trabajo_prepared(
+        catalogue_2024=first, catalogue_2025=second
+    )
+    assert isinstance(reordered, gpd.GeoDataFrame)
+    pd.testing.assert_frame_equal(frame, reordered)
     assert frame.shape == (2, 81)
     assert {"c_administrativa", "cv_administrativa", "cve_ent"}.isdisjoint(
         frame.columns
@@ -105,21 +108,19 @@ def test_colliding_coordinate_alias(tmp_path: Path) -> None:
 
 
 def test_later_fields_must_exist_in_earlier_layout(tmp_path: Path) -> None:
-    write_catalogue(tmp_path, 2024, [{}])
+    first = write_catalogue(tmp_path, 2024, [{}])
     header = [*HEADERS[2025]]
     header[header.index("C_NOMBRE")] = "UNKNOWN"
-    write_catalogue(tmp_path, 2025, [{}], header=header)
-    resource = PathResource(in_path=str(tmp_path), config_path=str(tmp_path))
+    second = write_catalogue(tmp_path, 2025, [{}], header=header)
     with pytest.raises(ValueError, match=r"unexpected.*unknown"):
-        sep_centros_trabajo_prepared(path_resource=resource)
+        sep_centros_trabajo_prepared(catalogue_2025=second, catalogue_2024=first)
 
 
 def test_empty_edition_cannot_replace_a_complete_catalogue(tmp_path: Path) -> None:
-    write_catalogue(tmp_path, 2024, [{}])
-    write_catalogue(tmp_path, 2025, [])
-    resource = PathResource(in_path=str(tmp_path), config_path=str(tmp_path))
+    first = write_catalogue(tmp_path, 2024, [{}])
+    second = write_catalogue(tmp_path, 2025, [])
     with pytest.raises(ValueError, match="empty catalogue"):
-        sep_centros_trabajo_prepared(path_resource=resource)
+        sep_centros_trabajo_prepared(catalogue_2025=second, catalogue_2024=first)
 
 
 @pytest.mark.parametrize("address", ["", "Otra calle"])
@@ -146,11 +147,12 @@ def test_inclusive_bounds_and_shared_points(
         {"cv_cct": str(i), "longitud": lon, "latitud": lat}
         for i, (lon, lat, _, _) in enumerate(pairs)
     ]
-    write_catalogue(tmp_path, 2024, rows)
-    write_catalogue(tmp_path, 2025, [{"longitud": ""}])
-    resource = PathResource(in_path=str(tmp_path), config_path=str(tmp_path))
+    first = write_catalogue(tmp_path, 2024, rows)
+    second = write_catalogue(tmp_path, 2025, [{"longitud": ""}])
     with caplog.at_level(logging.INFO, logger="dagster.builtin"):
-        frame = sep_centros_trabajo_prepared(path_resource=resource)
+        frame = sep_centros_trabajo_prepared(
+            catalogue_2025=second, catalogue_2024=first
+        )
     assert isinstance(frame, gpd.GeoDataFrame)
     assert frame.crs == "EPSG:6372"
     assert "2 entries sharing points" in caplog.text
@@ -181,8 +183,9 @@ def test_invalid_pairs_remain_in_place(tmp_path: Path) -> None:
 def test_catalogue_dependencies_and_source() -> None:
     asset = sep_centros_trabajo_prepared
     assert asset.key == dg.AssetKey(["staging", "education", "centros_trabajo"])
-    assert asset.asset_deps[asset.key] == {
-        dg.AssetKey(["input", "sep", "catalogue", year]) for year in ("2024", "2025")
+    assert asset.keys_by_input_name == {
+        f"catalogue_{year}": dg.AssetKey(["input", "sep", "catalogue", year])
+        for year in ("2024", "2025")
     }
     assert asset.get_io_manager_key_for_asset_key(asset.key) == "postgres_manager"
     metadata = asset.metadata_by_key[asset.key]

@@ -6,7 +6,6 @@ from typing import Literal
 import geopandas as gpd
 
 import dagster as dg
-from census_processing.defs.resources import PathResource
 
 SUFFIX_MAP = {
     "ent": ["e", "Entidades"],
@@ -21,18 +20,16 @@ def geometry_2010_factory(
 ) -> dg.AssetsDefinition:
     @dg.asset(
         key=["staging", "geometry", "2010", level],
-        deps=[["input", "2010", "geometry"]],
+        ins={"geometry_zip": dg.AssetIn(key=["input", "2010", "geometry"])},
         io_manager_key="postgres_manager",
         metadata={"schema": "staging", "table": f"geometry_2010_{level}_prepared"},
         group_name="staging/2010/geometry",
     )
-    def _op(path_resource: PathResource) -> gpd.GeoDataFrame:
-        raw_path = Path(path_resource.in_path)
-
+    def _op(geometry_zip: Path) -> gpd.GeoDataFrame:
         with (
             tempfile.TemporaryDirectory() as tmpdir_1,
             tempfile.TemporaryDirectory() as tmpdir_2,
-            zipfile.ZipFile(raw_path / "2010" / "702825292812_s.zip") as zf1,
+            zipfile.ZipFile(geometry_zip) as zf1,
         ):
             zf1.extractall(tmpdir_1)
 
@@ -78,6 +75,6 @@ def geometry_2010_factory(
     return _op
 
 
-geometry_2020_assets = [
+geometry_2010_assets = [
     geometry_2010_factory(level) for level in ("ent", "mun", "loc", "ageb")
 ]

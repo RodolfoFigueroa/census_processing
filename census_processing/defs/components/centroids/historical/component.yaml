@@ -1,7 +1,9 @@
-type: cfc_dagster_utils.components.dvc.DvcInputComponent
+type: cfc_dagster_utils.components.azure.AzureBlobInputComponent
 attributes:
   key: input/centroids/historical
-  dvc_file: data/input/centroids/historical.dvc
+  container: census-processing
+  prefix: input/centroids/historical/
+  destination: data/input/centroids/historical
 post_processing:
   assets:
     - attributes:
