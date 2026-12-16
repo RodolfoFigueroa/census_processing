@@ -6,7 +6,7 @@ import pytest
 import yaml
 
 from tests.education_sql import MODEL, report_sql, stage_education
-from tests.formato_911_helpers import COUNT_FIELDS, FIELDS
+from tests.formato_911_helpers import COUNT_FIELDS, FIELDS, STAGED_FIELDS
 from tests.formato_911_helpers import report as _report
 from tests.sql_helpers import DBT, render_sql, sqlite_database
 
@@ -67,28 +67,31 @@ def test_formato_911_contract() -> None:
     catalogue = next(m for m in models if m["name"] == "sep_centros_trabajo")
     assert check == catalogue["constraints"][1]
     columns = model["columns"]
-    assert len(columns) == len({c["name"] for c in columns}) == 164
+    assert len(columns) == len({c["name"] for c in columns}) == 159
     assert Counter(c["data_type"] for c in columns) == {
-        "text": 23,
+        "text": 18,
         "integer": 136,
         "boolean": 3,
         "geometry": 1,
         "double precision": 1,
     }
-    for column, header in zip(columns[:156], FIELDS, strict=True):
+    assert columns[0]["name"] == "cve_loc"
+    assert columns[0]["data_type"] == "text"
+    assert columns[0]["description"]
+    for column, header in zip(columns[1:151], FIELDS[6:], strict=True):
         assert column["name"] == header.lower()
         assert column["data_type"] == ("integer" if header in COUNT_FIELDS else "text")
         assert column["description"].removeprefix(f"{header} — ").strip()
         assert column["description"].startswith(f"{header} — ")
         assert not column.get("constraints")
-    for column, name in zip(columns[156:159], INDICATORS, strict=True):
+    for column, name in zip(columns[151:154], INDICATORS, strict=True):
         assert column["name"] == name
         assert column["data_type"] == "boolean"
         assert column["description"]
         expected = [{"type": "not_null"}] if name == "classroom_count_missing" else []
         assert column.get("constraints", []) == expected
-    assert {c["name"]: c["data_type"] for c in columns[159:]} == LOCATION
-    assert all(c["description"] for c in columns[159:])
+    assert {c["name"]: c["data_type"] for c in columns[154:]} == LOCATION
+    assert all(c["description"] for c in columns[154:])
 
 
 def _stage(connection: Connection, reports: list[dict[str, str | int | None]]) -> None:
@@ -143,11 +146,11 @@ def test_formato_911_preserves_each_selected_report() -> None:
         _stage(connection, selected + excluded)
         cursor = connection.execute(sql)
         assert [c[0] for c in cursor.description] == [
-            *(name.lower() for name in FIELDS),
+            *STAGED_FIELDS,
             *INDICATORS,
             *LOCATION,
         ]
-        assert Counter(row[:156] for row in cursor) == Counter(
+        assert Counter(row[: len(STAGED_FIELDS)] for row in cursor) == Counter(
             tuple(row.values()) for row in selected
         )
         review = [row for row in connection.execute(summary) if row[-1] != "selected"]

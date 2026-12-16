@@ -9,7 +9,8 @@ imip as (
 ),
 juarez_reports as materialized (
     select
-        r.periodo, r.clavecct, r.nivel, r.turno, r.n_turno, r.localidad,
+        r.periodo, r.clavecct, r.nivel, r.turno, r.n_turno,
+        substr(r.cve_loc, 6) as localidad,
         {{ sep_school_name("r.n_cct") }} as name,
         {{ sep_normalized_address("r.domicilio") }} as address,
         c.cv_cct, c.catalogue_year, c.geometry as original_geometry,
@@ -17,9 +18,6 @@ juarez_reports as materialized (
         {{ sep_normalized_address(sep_catalogue_address()) }} as catalogue_address,
         nullif({{ sep_normalized_text("c.inmueble_c_nom_asen") }}, '') as settlement,
         nullif(ltrim(c.inmueble_cv_loc, '0'), '') as catalogue_locality,
-        {# The reader leaves geometry null for unusable coordinate tokens. #}
-        case when c.geometry is not null then cast(c.longitud as numeric) end as longitude,
-        case when c.geometry is not null then cast(c.latitud as numeric) end as latitude,
         ST_Covers(m.geometry, c.geometry) as inside_municipality,
         i.geometry as imip_geometry,
         'imip_' || i.edition || '/' || i.layer || '/' || i.source_record as imip_source,
@@ -39,7 +37,7 @@ juarez_reports as materialized (
     left join {{ ref("geometry_2020_mun") }} as m on m.cvegeo = '08037'
     left join imip as i on i.clave = r.clavecct and i.nivel = r.nivel
         and i.turno = r.n_turno and i.matches = 1
-    where r.entidad = '08' and r.municipio = '037' and r.periodo in ('I2425', 'I2526')
+    where r.cve_loc like '08037%' and r.periodo in ('I2425', 'I2526')
 ),
 premises as materialized (
     {{ sep_premises("juarez_reports") }}
@@ -49,7 +47,7 @@ clusters as (
 ),
 placeholders as (
     select distinct original_geometry as geometry
-    from juarez_reports join clusters using (periodo, longitude, latitude)
+    from clusters
     where unreliable
 ),
 assessed as materialized (
@@ -74,7 +72,7 @@ assessed as materialized (
             else 'credible_original'
         end as original_reason
     from premises as p
-    left join clusters as k using (periodo, longitude, latitude)
+    left join clusters as k using (periodo, original_geometry)
 ),
 evidence as materialized (
     {# The other report supplies its own full catalogue lookup and cluster

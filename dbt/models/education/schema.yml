@@ -5,7 +5,7 @@ models:
     description: >
       SEP Formato 911 reports for preschool, primary and secondary education in
       I2425 and I2526. Each CCT can report multiple levels and shifts per period.
-      All counts and locality codes are as reported, regardless of catalogue coverage.
+      Counts and the locality key come from the report, regardless of catalogue coverage.
     config:
       pre_hook:
         - "{{ log_formato_911_selection() }}"
@@ -27,24 +27,9 @@ models:
             and ST_SRID(geometry) = 6372
           )
     columns:
-      - name: entidad
+      - name: cve_loc
         data_type: text
-        description: "ENTIDAD — CLAVE DE LA ENTIDAD"
-      - name: n_entidad
-        data_type: text
-        description: "N_ENTIDAD — NOMBRE DE LA ENTIDAD"
-      - name: municipio
-        data_type: text
-        description: "MUNICIPIO — CLAVE DEL MUNICIPIO"
-      - name: n_municipi
-        data_type: text
-        description: "N_MUNICIPI — NOMBRE DEL MUNICIPIO"
-      - name: localidad
-        data_type: text
-        description: "LOCALIDAD — CLAVE DE LA LOCALIDAD"
-      - name: n_localidad
-        data_type: text
-        description: "N_LOCALIDAD — NOMBRE DE LA LOCALIDAD"
+        description: "Nine-digit locality key combining ENTIDAD (2), MUNICIPIO (3) and LOCALIDAD (4), each padded with leading zeros."
       - name: domicilio
         data_type: text
         description: "DOMICILIO — DIRECCION DEL CENTRO DE TRABAJO"
@@ -581,12 +566,6 @@ models:
       - name: c_tipo
         data_type: text
         description: Centre type.
-      - name: cv_administrativa
-        data_type: text
-        description: Administrative unit code.
-      - name: c_administrativa
-        data_type: text
-        description: Administrative unit.
       - name: cv_estatus
         data_type: text
         description: Status code.
@@ -677,12 +656,6 @@ models:
       - name: inmueble_c_desc_ubicacion
         data_type: text
         description: Additional location description.
-      - name: latitud
-        data_type: text
-        description: Raw latitude in degrees (INMUEBLE_LATITUD in 2025).
-      - name: longitud
-        data_type: text
-        description: Raw longitude in degrees (INMUEBLE_LONGITUD in 2025).
       - name: sostenimiento_cv_control
         data_type: text
         description: Funding control code.

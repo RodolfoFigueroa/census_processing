@@ -8,7 +8,7 @@ import pytest
 from shapely.geometry import Point, box
 
 from tests.education_sql import report_sql, stage_education
-from tests.formato_911_helpers import report
+from tests.formato_911_helpers import STAGED_FIELDS, report
 from tests.sql_helpers import DBT, render_sql, sqlite_database
 
 Report = dict[str, str | int | None]
@@ -18,8 +18,7 @@ IMIP = "imip_2025-2026/Primarias_2025-2026/71"
 
 def _reports(**changes: str | int | None) -> list[Report]:
     earlier = report(
-        entidad="08",
-        municipio="037",
+        cve_loc="080370001",
         clavecct="A",
         n_cct="José Martí, Plantel 2",
         domicilio="Av. Constitución Nte. Ext. 12",
@@ -47,8 +46,6 @@ def _entry(year: int, x: int | None, **changes: object) -> Evidence:
         "inmueble_n_extnum": "12",
         "inmueble_c_nom_asen": "Colonia México",
         "inmueble_cv_loc": "1" if year == 2024 else None,
-        "longitud": str(-106.5 + x / 100_000) if x is not None else "ND",
-        "latitud": "31.74",
         "geometry": _point(x) if x is not None else None,
     } | changes
 
@@ -103,7 +100,7 @@ def _run(
         rows = db.execute(
             "select * from sep_formato_911 order by clavecct, turno, periodo"
         ).fetchall()
-        assert Counter(row[:156] for row in rows) == Counter(
+        assert Counter(row[: len(STAGED_FIELDS)] for row in rows) == Counter(
             tuple(r.values()) for r in reports
         )
         return rows
@@ -201,7 +198,7 @@ def test_placeholder_cannot_transfer_or_veto_a_distant_recovery() -> None:
     [
         ({"n_cct": "José Martí Plantel 3"}, "name_changed_or_missing"),
         ({"domicilio": "Av Constitución Sur 12"}, "address_changed_or_missing"),
-        ({"localidad": "0643"}, "possible_relocation"),
+        ({"cve_loc": "080370643"}, "possible_relocation"),
         ({"n_turno": "UNITARIA"}, "shift_changed"),
         ({"turno": "2", "n_turno": "VESPERTINO"}, "missing_counterpart"),
         ({"nivel": "PREESCOLAR"}, "missing_counterpart"),
@@ -351,7 +348,7 @@ def test_outside_imip_corrects_both_periods_without_changing_municipality() -> N
         (_point(-1), "corrected", IMIP, "exact_imip", 0),
         (_point(-1), "corrected", IMIP, "exact_imip", None),
     ]
-    assert all(r["municipio"] == "037" for r in rows)
+    assert all(r["cve_loc"] == "080370001" for r in rows)
 
 
 @pytest.mark.parametrize(

@@ -12,13 +12,14 @@ from census_processing.defs.assets.education.centros_trabajo import (
 )
 from census_processing.defs.resources import PathResource
 from census_processing.readers.centros_trabajo import read_catalogue
-from tests.centros_trabajo_helpers import FIELDS, HEADERS, write_catalogue
+from tests.centros_trabajo_helpers import FIELDS, HEADERS, RAW_FIELDS, write_catalogue
 from tests.sql_helpers import DBT
 
 
-def test_complete_editions_preserve_published_text(tmp_path: Path) -> None:
+def test_staging_preserves_cct_and_physical_location(tmp_path: Path) -> None:
     row = {
         "cv_cct": "01ABC1234",
+        "c_administrativa": "AGUASCALIENTES",
         "c_nombre": '  Colegio "Peña",\nMéxico ',
         "inmueble_cv_codigo_postal": "123",
         "inmueble_n_extnum": "0",
@@ -32,13 +33,15 @@ def test_complete_editions_preserve_published_text(tmp_path: Path) -> None:
         "c_turno_3": "NOCTURNO",
     }
     earlier = row | {
+        "cv_administrativa": "01",
+        "inmueble_cv_ent": "14",
         "c_estatus": "INACTIVO",
         "f_fundacion": "-123",
         "alta_sistema": "03/04/05",
         "inmueble_cv_mun": "999",
         "inmueble_cv_loc": "0001",
     }
-    write_catalogue(tmp_path, 2024, [earlier], header=FIELDS[::-1])
+    write_catalogue(tmp_path, 2024, [earlier], header=RAW_FIELDS[::-1])
     later = row | {"c_nombre": "Oficina", "latitud": ""}
     header = list(reversed(HEADERS[2025]))
     assert len(header) == 38
@@ -57,15 +60,24 @@ def test_complete_editions_preserve_published_text(tmp_path: Path) -> None:
     resource = PathResource(in_path=str(tmp_path), config_path=str(tmp_path))
     frame = sep_centros_trabajo_prepared(path_resource=resource)
     assert isinstance(frame, gpd.GeoDataFrame)
-    assert frame.shape == (2, 85)
+    assert frame.shape == (2, 81)
+    assert {"c_administrativa", "cv_administrativa", "cve_ent"}.isdisjoint(
+        frame.columns
+    )
+    assert {"latitud", "longitud", "inmueble_latitud", "inmueble_longitud"}.isdisjoint(
+        frame.columns
+    )
     assert frame.columns.tolist() == [*reversed(FIELDS), "catalogue_year", "geometry"]
-    assert frame.dtypes.astype(str).tolist() == ["string"] * 83 + ["int32", "geometry"]
+    assert frame.dtypes.astype(str).tolist() == ["string"] * 79 + ["int32", "geometry"]
     assert frame["catalogue_year"].tolist() == [2024, 2025]
+    assert frame["cv_cct"].tolist() == ["01ABC1234", "01ABC1234"]
+    assert frame.loc[0, "inmueble_cv_ent"] == "14"
     for i, values in enumerate([earlier, later]):
-        assert frame.loc[i, list(values)].to_dict() == values
+        expected = {k: v for k, v in values.items() if k in FIELDS}
+        assert frame.loc[i, list(expected)].to_dict() == expected
     absent = set(FIELDS) - set(HEADERS[2025].values())
-    assert len(absent) == 45
-    assert earlier.keys() - row.keys() <= absent
+    assert len(absent) == 44
+    assert earlier.keys() - row.keys() - {"cv_administrativa"} <= absent
     assert frame.loc[1, list(absent)].isna().all()
     assert frame.geometry.isna().tolist() == [False, True]
 
@@ -73,10 +85,10 @@ def test_complete_editions_preserve_published_text(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("header", "problem"),
     [
-        (FIELDS[1:], "missing.*cv_cct"),
-        ((*FIELDS, "unknown"), "unexpected.*84"),
-        ((*FIELDS, "cv_cct"), "duplicate.*cv_cct"),
-        ((*FIELDS, "CV_CCT"), "colliding.*cv_cct"),
+        (RAW_FIELDS[1:], "missing.*cv_cct"),
+        ((*RAW_FIELDS, "unknown"), "unexpected.*84"),
+        ((*RAW_FIELDS, "cv_cct"), "duplicate.*cv_cct"),
+        ((*RAW_FIELDS, "CV_CCT"), "colliding.*cv_cct"),
     ],
 )
 def test_invalid_header(tmp_path: Path, header: tuple[str, ...], problem: str) -> None:

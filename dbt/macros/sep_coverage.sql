@@ -5,13 +5,13 @@
         periodo, scope,
         case when scope = 'group' then nivel end as nivel,
         case when scope = 'group' then control end as control,
-        case when scope = 'group' then localidad end as localidad,
+        case when scope = 'group' then substr(cve_loc, 6) end as localidad,
         clavecct, insc_t, aula_u_t, conafe_zero_classrooms,
         location_status in ('retained', 'corrected') as resolved,
         location_status, location_reason, location_source, location_displacement_m
     from {{ published }}
     cross join (select 'cycle' as scope union all select 'group') as scopes
-    where entidad = '08' and municipio = '037'
+    where cve_loc like '08037%'
         and periodo in ('I2425', 'I2526') and nivel in {{ sep_education_levels() }}
         and location_status in ('retained', 'corrected', 'unresolved')
 {% endmacro %}

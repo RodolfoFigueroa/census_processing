@@ -112,8 +112,9 @@ def test_consumer_lookup_by_edition_and_shift(tmp_path: Path) -> None:
 def test_classroom_flags_independent_of_location(tmp_path: Path) -> None:
     resource = PathResource(in_path=str(tmp_path), config_path=str(tmp_path))
     conafe = {
-        "ENTIDAD": "08",
-        "MUNICIPIO": "037",
+        "ENTIDAD": "8",
+        "MUNICIPIO": "37",
+        "LOCALIDAD": "1",
         "CLAVECCT": "08TEST0001",
         "NIVEL": "SECUNDARIA",
         "SUBNIVEL": "SECUNDARIA CONAFE",
@@ -134,10 +135,10 @@ def test_classroom_flags_independent_of_location(tmp_path: Path) -> None:
     assert rows[2]["location_status"] == "unresolved"
     assert rows[2]["location_reason"] == "outside_municipality"
     assert rows[2]["published_geometry"] == rows[0]["geometry"]
-    assert [(r["entidad"], r["nivel"], r["geometry"] is None) for r in rows] == [
-        ("01", "PREESCOLAR", False),
-        ("01", "SECUNDARIA", False),
-        ("08", "SECUNDARIA", True),
+    assert [(r["cve_loc"], r["nivel"], r["geometry"] is None) for r in rows] == [
+        ("010370001", "PREESCOLAR", False),
+        ("010370001", "SECUNDARIA", False),
+        ("080370001", "SECUNDARIA", True),
     ]
     for row in rows:
         assert row["enrollment_without_classrooms"]

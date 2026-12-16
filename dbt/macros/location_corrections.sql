@@ -5,7 +5,7 @@
     matches as materialized (
         select x.*,
             count(*) over (partition by x.periodo, x.clavecct, x.nivel, x.turno) as copies,
-            r.entidad, r.municipio,
+            r.cve_loc,
             {{ sep_school_name('r.n_cct') }} as name,
             {{ sep_school_name('x.expected_name') }} as reviewed_name,
             {{ sep_normalized_address('r.domicilio') }} as address,
@@ -22,7 +22,7 @@
         select periodo, clavecct, nivel, turno,
             case
                 when copies <> 1 then 'duplicate key'
-                when (entidad = '08' and municipio = '037') is not true
+                when (cve_loc like '08037%') is not true
                     then 'missing Juárez report'
                 when (name = reviewed_name) is not true then 'school name changed or missing'
                 when {{ sep_address_changed('', 'reviewed_') }} then 'address changed or missing'

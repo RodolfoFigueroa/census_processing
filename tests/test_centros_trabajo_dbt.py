@@ -22,7 +22,9 @@ def test_catalogue_contract_and_spatial_index() -> None:
     }
     assert model["config"]["post_hook"] == "{{ log_centros_trabajo_exclusions() }}"
     assert "WGS 84" in model["description"]
-    assert len(model["columns"]) == 85
+    assert len(model["columns"]) == 81
+    assert {"latitud", "longitud"}.isdisjoint(FIELDS)
+    assert {"c_administrativa", "cv_administrativa", "cve_ent"}.isdisjoint(FIELDS)
     assert {c["name"]: c["data_type"] for c in model["columns"]} == {
         **dict.fromkeys(FIELDS, "text"),
         "catalogue_year": "integer",
@@ -57,8 +59,6 @@ def _entry(year: int, key: str, level: str) -> dict[str, str | int | None]:
         c_estatus="INACTIVO" if year == 2024 else None,
         c_turno_1="NOCTURNO",
         inmueble_c_vialidad_principal=f"Calle {year}",
-        latitud="19.00",
-        longitud="-99.00",
         geometry="shared point",
     )
     return row
@@ -69,7 +69,7 @@ def test_catalogue_preserves_entries_once_per_paired_edition() -> None:
         _entry(2024, "SHIFTS", "PRIMARIA"),
         _entry(2024, "CENDI", "INICIAL"),
         _entry(2025, "OTHER", "INICIAL"),
-        _entry(2024, "MOVED", "PREESCOLAR") | {"latitud": "0", "geometry": None},
+        _entry(2024, "MOVED", "PREESCOLAR") | {"geometry": None},
         _entry(2025, "MOVED", "PRIMARIA"),
         _entry(2024, "DIRECTORY", "SECUNDARIA"),
     ]

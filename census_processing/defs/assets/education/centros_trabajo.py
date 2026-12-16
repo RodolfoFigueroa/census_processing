@@ -34,4 +34,7 @@ def sep_centros_trabajo_prepared(path_resource: PathResource) -> gpd.GeoDataFram
         )
         frames.append(frame)
     # Concatenating by column name fills unavailable fields in 2025 with nulls.
-    return gpd.GeoDataFrame(pd.concat(frames, ignore_index=True), geometry="geometry")
+    catalogue = pd.concat(frames, ignore_index=True).drop(
+        columns=["latitud", "longitud", "c_administrativa", "cv_administrativa"]
+    )
+    return gpd.GeoDataFrame(catalogue, geometry="geometry")

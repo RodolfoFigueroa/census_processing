@@ -64,6 +64,9 @@ def read_location_corrections(path: Path) -> gpd.GeoDataFrame:
     if frame.duplicated(KEY).any():
         msg = f"{path}: duplicate location correction for {KEY}"
         raise ValueError(msg)
-    frame = frame.astype({"longitude": "float64", "latitude": "float64"})
-    points = gpd.points_from_xy(frame["longitude"], frame["latitude"], crs=4326)
+    points = gpd.points_from_xy(
+        frame.pop("longitude").astype(float),
+        frame.pop("latitude").astype(float),
+        crs=4326,
+    )
     return gpd.GeoDataFrame(frame, geometry=points).to_crs(6372)

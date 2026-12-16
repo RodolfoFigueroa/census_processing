@@ -1,9 +1,10 @@
+import math
 import sqlite3
 
 import geopandas as gpd
 import pandas as pd
 import pytest
-from shapely.geometry import box
+from shapely.geometry import Point, box
 
 from tests.education_sql import report_sql, stage_education
 from tests.formato_911_helpers import report
@@ -19,18 +20,13 @@ MUNICIPALITY = box(POINTS[1].x, POINTS[0].y - 500, POINTS[0].x + 500, POINTS[0].
 
 
 def _report(cct: str, **fields: str | int | None) -> Report:
-    return (
-        report(entidad="08", municipio="037", n_municipi="JUÁREZ", clavecct=cct)
-        | fields
-    )
+    return report(cve_loc="080370001", clavecct=cct) | fields
 
 
 def _entry(cct: str, **changes: str | int | bytes | None) -> dict[str, object]:
     return {
         "catalogue_year": 2024,
         "cv_cct": cct,
-        "longitud": "-106.485",
-        "latitud": "31.7465",
         "geometry": INSIDE,
     } | changes
 
@@ -57,19 +53,19 @@ def _assess(
 def test_boundary_and_national_outcomes() -> None:
     assert POINTS.covered_by(MUNICIPALITY).tolist() == [True, True, False]
     reports = [
-        _report("EDGE", localidad="0643"),
+        _report("EDGE", cve_loc="080370643"),
         _report("OUTSIDE"),
         _report("MISSING"),
         _report("INVALID"),
-        _report("OUTSIDE", periodo="I2526", municipio="028"),
-        _report("NAMESAKE", entidad="99"),
+        _report("OUTSIDE", periodo="I2526", cve_loc="080280001"),
+        _report("NAMESAKE", cve_loc="990370001"),
         _report("LATER", periodo="I2627"),
     ]
     entries = [
-        _entry("EDGE", geometry=EDGE, longitud="-106.49"),
-        _entry("OUTSIDE", geometry=OUTSIDE, longitud="-106.490001"),
+        _entry("EDGE", geometry=EDGE),
+        _entry("OUTSIDE", geometry=OUTSIDE),
         _entry("MISSING", catalogue_year=2025),
-        _entry("INVALID", geometry=None, longitud="ND"),
+        _entry("INVALID", geometry=None),
         _entry("OUTSIDE", catalogue_year=2025),
         _entry("NAMESAKE"),
     ]
@@ -131,10 +127,7 @@ def test_cluster_thresholds(
     ]
     reports = [_report(str(i), domicilio=addresses[i]) for i in range(count)]
     reports.append(reports[0] | {"turno": "2", "n_turno": "VESPERTINO"})
-    entries = [
-        _entry(str(i), longitud="-106.485" + "0" * i, latitud="31.7465" + "0" * i)
-        for i in range(count)
-    ]
+    entries = [_entry(str(i)) for i in range(count)]
     rows = _assess(reports, entries, **thresholds)
     assert len(rows) == count + 1
     assert {r["location_reason"] for r in rows} == {reason}
@@ -224,19 +217,19 @@ def test_cluster_counts_only_incompatible_street_details(
     assert {row["location_reason"] for row in rows} == {expected}
 
 
-@pytest.mark.parametrize(
-    ("axis", "nearby"),
-    [("longitud", "-106.485000000000000001"), ("latitud", "31.746500000000000001")],
-)
+@pytest.mark.parametrize("axis", [0, 1])
 def test_cluster_membership_uses_only_same_cycle_exact_inventory_positions(
-    axis: str, nearby: str
+    axis: int,
 ) -> None:
     reports = [_report(str(i), domicilio=f"Calle {i}") for i in range(10)]
     entries = [_entry(str(i)) for i in range(10)]
-    entries[-1][axis] = nearby
+    coordinates = [POINTS[0].x, POINTS[0].y]
+    coordinates[axis] = math.nextafter(coordinates[axis], math.inf)
+    nearby = Point(coordinates).wkb
+    entries[-1]["geometry"] = nearby
     reports.extend(
         [
-            _report("OTHER", municipio="028"),
+            _report("OTHER", cve_loc="080280001"),
             _report("EXCLUDED", nivel="INICIAL"),
             _report("NEXT", periodo="I2526"),
         ]
@@ -251,9 +244,11 @@ def test_cluster_membership_uses_only_same_cycle_exact_inventory_positions(
     )
     rows = _assess(reports, entries)
     assert len(rows) == 12
-    assert all(r["geometry"] == INSIDE for r in rows)
+    assert all(
+        r["geometry"] == (nearby if r["clavecct"] == "9" else INSIDE) for r in rows
+    )
     assert all(
         r["location_reason"] == "credible_original"
         for r in rows
-        if r["municipio"] == "037"
+        if r["cve_loc"] == "080370001"
     )

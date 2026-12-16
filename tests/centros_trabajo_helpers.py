@@ -10,6 +10,7 @@ from tests.sql_helpers import DBT
 _models = yaml.safe_load((DBT / "models/education/schema.yml").read_text())["models"]
 _columns = next(m["columns"] for m in _models if m["name"] == "sep_centros_trabajo")
 FIELDS = tuple(c["name"] for c in _columns if c["data_type"] == "text")
+RAW_FIELDS = (*FIELDS, "cv_administrativa", "c_administrativa", "latitud", "longitud")
 # The smaller edition only includes these 38 source fields.
 _HEADER_2025 = [
     "CV_CCT",
@@ -52,7 +53,7 @@ _HEADER_2025 = [
     "CARACTERISTCA_C_CARACTERIZAN2",
 ]
 HEADERS = {
-    2024: {name: name for name in FIELDS},
+    2024: {name: name for name in RAW_FIELDS},
     2025: {name: RENAMES_2025.get(name.lower(), name.lower()) for name in _HEADER_2025},
 }
 

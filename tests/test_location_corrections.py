@@ -35,8 +35,7 @@ REVIEW = {
     "boundary_explanation": "",
 }
 TARGET = report(
-    entidad="08",
-    municipio="037",
+    cve_loc="080370001",
     periodo="I2526",
     clavecct=REVIEW["clavecct"],
     n_cct=" JOSE MARTI   PLANTEL 2",
@@ -93,7 +92,8 @@ def test_asset_source_and_empty_schema(tmp_path: Path) -> None:
     empty = asset(path_resource=paths)
     assert isinstance(empty, gpd.GeoDataFrame)
     assert empty.empty
-    assert list(empty) == [*FIELDS, "geometry"]
+    fields = [name for name in FIELDS if name not in {"longitude", "latitude"}]
+    assert list(empty) == [*fields, "geometry"]
     full = _load(tmp_path, REVIEW)
     assert empty.dtypes.equals(full.dtypes)
     assert full.crs == empty.crs == 6372
@@ -145,7 +145,7 @@ def test_missing_malformed_and_contradictory_csv(tmp_path: Path) -> None:
     [
         ({"periodo": "I2425"}, "missing Juárez report"),
         ({"turno": "2"}, "missing Juárez report"),
-        ({"municipio": "028"}, "missing Juárez report"),
+        ({"cve_loc": "080280001"}, "missing Juárez report"),
         ({"nivel": "SECUNDARIA"}, "missing Juárez report"),
         ({"n_cct": "Jose Marti Plantel 3"}, "school name"),
         ({"domicilio": "AV CONSTITUCION SUR 12"}, "address"),
@@ -199,7 +199,7 @@ def test_denue_requires_review_and_outside_explanation(tmp_path: Path) -> None:
                 continue
             _validate(db)
             row = db.execute(query).fetchone()
-            assert row[:156] == tuple(TARGET.values())
+            assert row[: len(TARGET)] == tuple(TARGET.values())
             assert row[-5:] == (
                 candidate,
                 "corrected",
@@ -222,8 +222,6 @@ def test_override_only_affects_the_reviewed_report(tmp_path: Path) -> None:
                 "cv_cct": REVIEW["clavecct"],
                 "catalogue_year": 2025,
                 "geometry": original,
-                "longitud": "-106.4197",
-                "latitud": "31.7204",
             }
         ]
     )

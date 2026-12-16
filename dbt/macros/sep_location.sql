@@ -134,31 +134,31 @@
 {% macro sep_position_clusters(premises) %}
     {# Count inventory CCTs independently of shifts and address availability. #}
     with repeated as (
-        select periodo, longitude, latitude, count(distinct clavecct) as ccts
+        select periodo, original_geometry, count(distinct clavecct) as ccts
         from {{ premises }}
         where original_geometry is not null
-        group by periodo, longitude, latitude
+        group by periodo, original_geometry
         having count(distinct clavecct) >= {{ var('sep_cluster_min_ccts', 10) | int }}
     ),
     {# Interiors at one building do not establish separate campuses. #}
     addresses as (
-        select distinct periodo, longitude, latitude, distinctive, road_type, exterior
+        select distinct periodo, original_geometry, distinctive, road_type, exterior
         from {{ premises }}
-        join repeated using (periodo, longitude, latitude)
+        join repeated using (periodo, original_geometry)
         where distinctive is not null
     ),
     details as (
-        select periodo, longitude, latitude, distinctive,
+        select periodo, original_geometry, distinctive,
             count(*) filter (where road_type is not null and exterior is not null) as complete,
             count(distinct road_type) - count(distinct road_type) filter (where exterior is not null) as types_only,
             count(distinct exterior) - count(distinct exterior) filter (where road_type is not null) as numbers_only
         from addresses
-        group by periodo, longitude, latitude, distinctive
+        group by periodo, original_geometry, distinctive
     )
     {# Count only demonstrably incompatible buildings. Missing details may
        match a complete address. Each remaining type can share a building
        with one remaining number, e.g. Calle Pino and Pino 12. #}
-    select periodo, longitude, latitude, ccts,
+    select periodo, original_geometry, ccts,
         sum(case
             when distinctive is null then 0
             when complete + types_only + numbers_only = 0 then 1
@@ -166,6 +166,6 @@
         end)
             >= {{ var('sep_cluster_min_addresses', 5) | int }} as unreliable
     from repeated
-    left join details using (periodo, longitude, latitude)
-    group by periodo, longitude, latitude, ccts
+    left join details using (periodo, original_geometry)
+    group by periodo, original_geometry, ccts
 {% endmacro %}

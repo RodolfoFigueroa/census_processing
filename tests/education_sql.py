@@ -1,7 +1,6 @@
 """Offline equivalents for the PostgreSQL operations in the SEP report model."""
 
 import re
-from decimal import Decimal
 from sqlite3 import Connection
 
 import pandas as pd
@@ -11,12 +10,6 @@ from census_processing.readers.location_corrections import FIELDS
 from tests.sql_helpers import DBT, render_sql, sqlite_sql
 
 MODEL = (DBT / "models/education/sep_formato_911.sql").read_text()
-
-
-def _numeric(token: str) -> str:
-    # SQLite's numeric affinity would round high-precision positions to floats.
-    integer, _, fraction = format(Decimal(token), "f").partition(".")
-    return integer + "." + fraction.rstrip("0")
 
 
 def _covers(boundary: bytes | None, point: bytes | None) -> bool | None:
@@ -35,7 +28,6 @@ def register_education_sql(connection: Connection) -> None:
     connection.create_function("ST_Covers", 2, _covers)
     connection.create_function("ST_Distance", 2, _distance)
     connection.create_function("ST_Equals", 2, lambda a, b: _distance(a, b) == 0)
-    connection.create_function("exact_numeric", 1, _numeric)
     connection.create_function(
         "translate",
         3,
@@ -51,8 +43,7 @@ def register_education_sql(connection: Connection) -> None:
 
 def report_sql(**thresholds: int) -> str:
     # Spatial index configuration is verified separately in the contract tests.
-    query = sqlite_sql(render_sql(MODEL.split("}}", 1)[1], variables=thresholds))
-    return re.sub(r"cast\((\w+\.\w+) as numeric\)", r"exact_numeric(\1)", query)
+    return sqlite_sql(render_sql(MODEL.split("}}", 1)[1], variables=thresholds))
 
 
 def replace_corrections(connection: Connection, frame: pd.DataFrame) -> None:
@@ -77,8 +68,6 @@ def stage_education(
     for field in (
         "catalogue_year",
         "cv_cct",
-        "longitud",
-        "latitud",
         "geometry",
         "c_nombre",
         "inmueble_c_vialidad_principal",
@@ -121,4 +110,5 @@ def stage_education(
         create table staging.sep_centros_trabajo_prepared as select * from entries;
         create table staging.imip_prepared as select * from municipal;
     """)
-    replace_corrections(connection, pd.DataFrame(columns=[*FIELDS, "geometry"]))
+    fields = [name for name in FIELDS if name not in {"longitude", "latitude"}]
+    replace_corrections(connection, pd.DataFrame(columns=[*fields, "geometry"]))

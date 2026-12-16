@@ -16,4 +16,20 @@ from census_processing.readers.formato_911 import EDITIONS, read_formato_911
 )
 def sep_formato_911_prepared(path_resource: PathResource) -> pd.DataFrame:
     """Stage both school years together."""
-    return read_formato_911(Path(path_resource.in_path) / "sep")
+    reports = read_formato_911(Path(path_resource.in_path) / "sep")
+    cve_loc = (
+        reports["entidad"].str.zfill(2)
+        + reports["municipio"].str.zfill(3)
+        + reports["localidad"].str.zfill(4)
+    )
+    reports.insert(0, "cve_loc", cve_loc)
+    return reports.drop(
+        columns=[
+            "entidad",
+            "n_entidad",
+            "municipio",
+            "n_municipi",
+            "localidad",
+            "n_localidad",
+        ]
+    )

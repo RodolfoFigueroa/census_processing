@@ -18,7 +18,7 @@ Fields = dict[str, str | int | float | bytes | None]
 
 def _row(**fields: str | float | bytes | None) -> Fields:
     return (
-        report(entidad="08", municipio="037")
+        report(cve_loc="080370001")
         | {
             "geometry": None,
             "location_status": "unresolved",
@@ -45,8 +45,8 @@ def test_independent_coverage_and_partial_shifts() -> None:
         _row(clavecct="B", location_status="corrected", insc_t=None, aula_u_t=1),
         _row(turno="2", insc_t=10, aula_u_t=None),
         _row(clavecct="C", location_status="unassessed"),
-        _row(clavecct="D", municipio="028"),
-        _row(clavecct="E", entidad="02"),
+        _row(clavecct="D", cve_loc="080280001"),
+        _row(clavecct="E", cve_loc="020370001"),
         _row(clavecct="F", periodo="I2324"),
     ]
     with sqlite_database() as db:
@@ -88,7 +88,7 @@ def test_cycle_totals_recount_ccts_and_separate_groups() -> None:
         _row(),
         _row(nivel="SECUNDARIA", location_status="corrected"),
         _row(clavecct="B", control="PRIVADO"),
-        _row(clavecct="C", localidad="0002", insc_t=-1, aula_u_t=None),
+        _row(clavecct="C", cve_loc="080370002", insc_t=-1, aula_u_t=None),
         _row(periodo="I2526", insc_t=None, aula_u_t=0),
     ]
     with sqlite_database() as db:

@@ -14,7 +14,7 @@ from census_processing.readers.formato_911 import (
     Edition,
     read_formato_911_archive,
 )
-from tests.formato_911_helpers import DESCRIPTIONS, FIELDS, write_archive
+from tests.formato_911_helpers import DESCRIPTIONS, FIELDS, STAGED_FIELDS, write_archive
 from tests.sql_helpers import DBT
 
 
@@ -130,6 +130,20 @@ def test_duplicate_key_identifies_conflicting_record(tmp_path: Path) -> None:
         ValueError, match=r"duplicate.*I2425.*01TEST0001.*PRIMARIA.*turno"
     ):
         read_formato_911_archive(path, EDITIONS[0])
+
+
+def test_staging_combines_geographic_fields_into_locality_key(tmp_path: Path) -> None:
+    resource = PathResource(in_path=str(tmp_path), config_path=str(tmp_path))
+    write_archive(
+        tmp_path, "I2425", [{"ENTIDAD": "8", "MUNICIPIO": "37", "LOCALIDAD": "1"}]
+    )
+    write_archive(
+        tmp_path, "I2526", [{"ENTIDAD": "01", "MUNICIPIO": "002", "LOCALIDAD": "0643"}]
+    )
+    reports = sep_formato_911_prepared(path_resource=resource)
+    assert isinstance(reports, pd.DataFrame)
+    assert tuple(reports.columns) == STAGED_FIELDS
+    assert reports["cve_loc"].tolist() == ["080370001", "010020643"]
 
 
 def test_complete_replacement_preserves_all_levels_and_shifts(tmp_path: Path) -> None:
