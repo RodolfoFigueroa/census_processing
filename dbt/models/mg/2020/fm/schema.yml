@@ -1,0 +1,81 @@
+version: 2
+
+models:
+  - name: mg_2020_fm
+    description: >
+      Frentes de Manzana (FM) from INEGI's Marco Geoestadístico (MG) 2020.
+      Each urban or rural block face retains its own line and three ordered
+      street references, including when two faces share a street segment.
+    config:
+      meta:
+        spatial: true
+        dagster:
+          asset_key: ["mg", "2020", "fm"]
+          group: mg/2020
+
+    constraints:
+      - type: primary_key
+        columns: [cvegeo, cveft]
+      - type: check
+        expression: length(cvegeo) = 16
+      - type: check
+        expression: >-
+          ST_GeometryType(geometry) in ('ST_LineString', 'ST_MultiLineString')
+          and ST_SRID(geometry) = 6372
+          and ST_IsValid(geometry)
+          and not ST_IsEmpty(geometry)
+
+    columns:
+      - name: cvegeo
+        data_type: text
+        description: INEGI block identifier.
+        constraints:
+          - type: not_null
+      - name: cvevial
+        data_type: text
+      - name: cveseg
+        data_type: text
+      - name: cveft
+        data_type: integer
+        description: Face number within the block.
+        constraints:
+          - type: not_null
+      - name: nomvial
+        data_type: text
+      - name: tipovial
+        data_type: text
+      - name: cvevial1
+        data_type: text
+      - name: cveseg1
+        data_type: text
+      - name: cveref1
+        data_type: integer
+      - name: tipovr1
+        data_type: text
+      - name: nomref1
+        data_type: text
+      - name: cvevial2
+        data_type: text
+      - name: cveseg2
+        data_type: text
+      - name: cveref2
+        data_type: integer
+      - name: tipovr2
+        data_type: text
+      - name: nomref2
+        data_type: text
+      - name: cvevial3
+        data_type: text
+      - name: cveseg3
+        data_type: text
+      - name: cveref3
+        data_type: integer
+      - name: tipovr3
+        data_type: text
+      - name: nomref3
+        data_type: text
+      - name: geometry
+        data_type: geometry
+        description: Original face as a single or multipart line in EPSG:6372.
+        constraints:
+          - type: not_null

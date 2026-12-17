@@ -66,9 +66,7 @@
         select periodo, scope, nivel, control, localidad, location_status,
             case
                 when not resolved then location_reason
-                when location_reason = 'exact_imip'
-                    then regexp_replace(location_source, '/[0-9]+$', '', 'g')
-                else location_source
+                else regexp_replace(location_source, '/.*$', '', 'g')
             end as source_or_reason,
             location_displacement_m
         from inventory
@@ -84,22 +82,45 @@
     order by periodo, scope, nivel, control, localidad, location_status, source_or_reason
 {% endmacro %}
 
+{% macro sep_decision_reasons(published) %}
+    with inventory as (
+        {{ sep_coverage_inventory(published) }}
+    )
+    select periodo, scope, nivel, control, localidad, location_status, location_reason,
+        count(*) as reports
+    from inventory
+    group by periodo, scope, nivel, control, localidad, location_status, location_reason
+    order by periodo, scope, nivel, control, localidad, location_status, location_reason
+{% endmacro %}
+
 {% macro log_sep_coverage() %}
     {% if execute %}
-        {% set outside_imip %}
-            select r.periodo, r.clavecct, r.nivel, r.turno
-            from {{ this }} as r
+        {% set outside_points %}
+            with selected as (
+                select periodo, clavecct, nivel, turno, geometry,
+                    case
+                        when substr(location_source, 1, 5) = 'imip_' then 'IMIP'
+                        when substr(location_source, 1, 6) = 'denue_' then 'DENUE'
+                        when location_source ~ '^manual_imip_[^/]+/[^/]+/[0-9]+$'
+                            then 'reviewed IMIP (' || location_source || ')'
+                        when location_source ~ '^manual_denue_(2024_11|2025_05)/[0-9]+$'
+                            then 'reviewed DENUE (' || location_source || ')'
+                    end as supplier
+                from {{ this }}
+                where location_status = 'corrected'
+            )
+            select r.periodo, r.clavecct, r.nivel, r.turno, r.supplier
+            from selected as r
             join {{ ref("geometry_2020_mun") }} as m on m.cvegeo = '08037'
-            where r.location_reason = 'exact_imip'
-              and not ST_Covers(m.geometry, r.geometry)
+            where r.supplier is not null and not ST_Covers(m.geometry, r.geometry)
             order by r.periodo, r.clavecct, r.nivel, r.turno
         {% endset %}
-        {% for row in run_query(outside_imip).rows %}
-            {% do exceptions.warn('Formato 911 selected IMIP point outside Juárez (08037)'
+        {% for row in run_query(outside_points).rows %}
+            {% do exceptions.warn('Formato 911 selected ' ~ row.supplier ~ ' point outside Juárez (08037)'
                 ~ ' periodo=' ~ row.periodo ~ ' clavecct=' ~ row.clavecct
                 ~ ' nivel=' ~ row.nivel ~ ' turno=' ~ row.turno) %}
         {% endfor %}
-        {% for label, query in [('coverage', sep_coverage(this)), ('locations', sep_location_details(this))] %}
+        {% for label, query in [('coverage', sep_coverage(this)), ('locations', sep_location_details(this)), ('reasons', sep_decision_reasons(this))] %}
             {% for row in run_query(query).rows %}
                 {% set fields = [] %}
                 {% for key, value in row.items() %}

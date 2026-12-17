@@ -9,7 +9,13 @@ from shapely.geometry import Point
 
 from tests.education_sql import stage_education
 from tests.formato_911_helpers import report
-from tests.sql_helpers import DBT, CompilerErrors, render_sql, sqlite_database
+from tests.sql_helpers import (
+    DBT,
+    CompilerErrors,
+    render_sql,
+    sqlite_database,
+    sqlite_sql,
+)
 
 COVERAGE = "{{ sep_coverage('sep_formato_911') }}"
 DETAILS = "{{ sep_location_details('sep_formato_911') }}"
@@ -22,7 +28,7 @@ def _row(**fields: str | float | bytes | None) -> Fields:
         | {
             "geometry": None,
             "location_status": "unresolved",
-            "location_reason": "missing_entry",
+            "location_reason": "missing_identity",
             "location_source": None,
             "location_displacement_m": None,
         }
@@ -111,16 +117,24 @@ def test_cycle_totals_recount_ccts_and_separate_groups() -> None:
 
 
 def test_correction_attribution_and_displacement() -> None:
-    imip = "imip_2023/primarias_2023"
+    imip = "imip_2025-2026"
     rows = [
         _row(
             clavecct=str(i),
             location_status="corrected",
-            location_reason="exact_imip",
-            location_source=f"{imip}/{i}",
+            location_reason=reason,
+            location_source=f"{imip}/layer_{i}/{i}",
             location_displacement_m=distance,
         )
-        for i, distance in enumerate([None, 2.5, 0], 1)
+        for i, (reason, distance) in enumerate(
+            [
+                ("school_identity", None),
+                ("address_agreement", 2.5),
+                ("denue_agreement", 0),
+                ("corroborated_position", None),
+            ],
+            1,
+        )
     ]
     rows += [
         _row(
@@ -132,19 +146,49 @@ def test_correction_attribution_and_displacement() -> None:
         _row(
             clavecct="B",
             location_status="corrected",
-            location_reason="alternate_catalogue",
+            location_reason="address_agreement",
             location_source="sep_2025",
         ),
-        _row(clavecct="C", location_reason="identity_conflict"),
-        _row(clavecct="D", location_status="retained"),
+        _row(clavecct="C", location_reason="competing_premises"),
+        _row(
+            clavecct="D",
+            location_status="retained",
+            location_reason="address_agreement",
+        ),
+        *(
+            _row(
+                clavecct=f"E{i}",
+                location_status="corrected",
+                location_reason="denue_fallback",
+                location_source=f"denue_{edition}/{i}",
+            )
+            for i, edition in enumerate(["2024_11", "2024_11", "2025_05"])
+        ),
     ]
     with sqlite_database() as db:
         _publish(db, rows)
         results = db.execute(render_sql(DETAILS)).fetchall()
+        reasons = db.execute(
+            render_sql("{{ sep_decision_reasons('sep_formato_911') }}")
+        ).fetchall()
+        messages = _run_hook(db)
+        assert any(
+            "location_status=retained location_reason=address_agreement reports=1"
+            in line
+            for line in messages
+        )
     for scope in ("cycle", "group"):
         assert {
             r["source_or_reason"]: r["reports"] for r in results if r["scope"] == scope
-        } == {imip: 3, "manual_denue": 1, "sep_2025": 1, "identity_conflict": 1}
+        } == {
+            imip: 4,
+            "manual_denue": 1,
+            "sep_2025": 1,
+            "competing_premises": 1,
+            "denue_2024_11": 2,
+            "denue_2025_05": 1,
+        }
+        assert sum(r["reports"] for r in reasons if r["scope"] == scope) == len(rows)
     summary = next(r for r in results if r["source_or_reason"] == imip)
     assert (summary["measured"], summary["mean_m"], summary["max_m"]) == (2, 1.25, 2.5)
 
@@ -167,7 +211,9 @@ def _run_hook(db: Connection) -> list[str]:
         messages.append(message)
 
     def run_query(sql: str) -> SimpleNamespace:
-        return SimpleNamespace(rows=[agate.Row(r, r.keys()) for r in db.execute(sql)])
+        return SimpleNamespace(
+            rows=[agate.Row(r, r.keys()) for r in db.execute(sqlite_sql(sql))]
+        )
 
     assert (
         render_sql(
@@ -178,17 +224,36 @@ def _run_hook(db: Connection) -> list[str]:
     return messages
 
 
-def test_post_hook_warns_only_for_selected_outside_imip_points() -> None:
+def test_post_hook_warns_only_for_selected_outside_imip_and_denue_points() -> None:
     outside = Point(-1, 50).wkb
     selected = _row(
         location_status="corrected",
-        location_reason="exact_imip",
+        location_reason="school_identity",
         location_source="imip_2025-2026/Primarias_2025-2026/71",
         geometry=outside,
     )
     rows = [
         selected,
-        selected | {"periodo": "I2526", "turno": "2"},
+        selected
+        | {"periodo": "I2526", "turno": "2", "location_reason": "address_agreement"},
+        selected
+        | {
+            "periodo": "I2526",
+            "turno": "3",
+            "location_reason": "denue_agreement",
+        },
+        selected
+        | {
+            "periodo": "I2526",
+            "turno": "4",
+            "location_reason": "corroborated_position",
+        },
+        selected
+        | {
+            "clavecct": "SEP",
+            "location_reason": "address_agreement",
+            "location_source": "sep_2025",
+        },
         selected | {"clavecct": "INSIDE", "geometry": Point(50, 50).wkb},
         selected | {"clavecct": "EDGE", "geometry": Point(0, 50).wkb},
         selected
@@ -197,7 +262,20 @@ def test_post_hook_warns_only_for_selected_outside_imip_points() -> None:
             "location_reason": "manual_exception",
             "location_source": "manual_denue",
         },
-        _row(clavecct="REJECTED", location_reason="identity_conflict"),
+        _row(clavecct="REJECTED", location_reason="competing_premises"),
+        selected
+        | {
+            "turno": "5",
+            "location_source": "denue_2024_11/43",
+            "location_reason": "denue_fallback",
+        },
+        selected
+        | {
+            "turno": "6",
+            "location_source": "denue_2025_05/97",
+            "location_reason": "denue_fallback",
+            "geometry": Point(50, 50).wkb,
+        },
     ]
     with (
         sqlite_database() as db,
@@ -206,9 +284,50 @@ def test_post_hook_warns_only_for_selected_outside_imip_points() -> None:
         _publish(db, rows)
         _run_hook(db)
     assert [call.args[0] for call in warn.call_args_list] == [
-        "Formato 911 selected IMIP point outside Juárez (08037) "
+        f"Formato 911 selected {supplier} point outside Juárez (08037) "
         f"periodo={period} clavecct=99TEST0001 nivel=PRIMARIA turno={shift}"
-        for period, shift in [("I2425", "1"), ("I2526", "2")]
+        for period, shift, supplier in [
+            ("I2425", "1", "IMIP"),
+            ("I2425", "5", "DENUE"),
+            ("I2526", "2", "IMIP"),
+            ("I2526", "3", "IMIP"),
+            ("I2526", "4", "IMIP"),
+        ]
+    ]
+
+
+def test_reviewed_boundary_warnings_require_a_specific_observation() -> None:
+    sources = [
+        "manual_denue_2024_11/42",
+        "manual_denue_2025_05/42",
+        "manual_imip_2025-2026/Primarias_2025-2026/7",
+        "manual_denue",
+        "manual_denue_2024_11/unknown",
+        "manual_imip_2025-2026/7",
+        "manual_visit",
+    ]
+    rows = [
+        _row(
+            turno=str(shift),
+            location_status="corrected",
+            location_reason="manual_exception",
+            location_source=source,
+            geometry=Point(-1, 50).wkb,
+        )
+        for shift, source in enumerate(sources, 1)
+    ]
+    rows.append(rows[0] | {"turno": "8", "geometry": Point(50, 50).wkb})
+    with (
+        sqlite_database() as db,
+        patch.object(CompilerErrors, "warn", create=True) as warn,
+    ):
+        _publish(db, rows)
+        _run_hook(db)
+    assert [call.args[0] for call in warn.call_args_list] == [
+        f"Formato 911 selected reviewed {supplier} ({sources[shift - 1]}) "
+        f"point outside Juárez (08037) periodo=I2425 clavecct=99TEST0001 "
+        f"nivel=PRIMARIA turno={shift}"
+        for shift, supplier in enumerate(["DENUE", "DENUE", "IMIP"], 1)
     ]
 
 
@@ -235,7 +354,12 @@ def test_post_hook_logs_zero_coverage_and_conafe_once() -> None:
 
         messages = _run_hook(db)
 
-    total, group, issue, local_issue = messages
+    total, group, issue, local_issue, reason, local_reason = messages
+    assert (
+        "location_status=unresolved location_reason=missing_identity reports=1"
+        in reason
+    )
+    assert "scope=group" in local_reason
     assert total.startswith("Formato 911 Juárez coverage periodo=I2425 scope=cycle")
     assert "resolved_reports=0 reports=1 reports_pct=0" in total
     assert "resolved_insc_t=0 insc_t=29 insc_t_pct=0" in total
@@ -245,6 +369,7 @@ def test_post_hook_logs_zero_coverage_and_conafe_once() -> None:
     assert "conafe_reports=1 conafe_pupils=29" in total
     assert "nivel=PRIMARIA control=PÚBLICO localidad=0001" in group
     assert (
-        "location_status=unresolved source_or_reason=missing_entry reports=1" in issue
+        "location_status=unresolved source_or_reason=missing_identity reports=1"
+        in issue
     )
     assert "scope=group" in local_issue

@@ -140,6 +140,18 @@ sources:
             dagster:
               asset_key: ["staging", "2020", "geometry", "mza"]
 
+      - name: mg_2020_fm_prepared
+        config:
+          meta:
+            dagster:
+              asset_key: ["staging", "2020", "mg", "fm"]
+
+      - name: mg_2020_sip_prepared
+        config:
+          meta:
+            dagster:
+              asset_key: ["staging", "2020", "mg", "sip"]
+
       - name: scince_1990_prepared
         config:
           meta:
@@ -203,3 +215,12 @@ sources:
           meta:
             dagster:
               asset_key: ["staging", "education", "location_corrections"]
+
+      - name: sep_location_decisions_prepared
+        description: >
+          Current Dagster location decisions for Juárez, including unresolved
+          reports. The table comment records the reconciliation input identity.
+        config:
+          meta:
+            dagster:
+              asset_key: ["staging", "education", "location_decisions"]

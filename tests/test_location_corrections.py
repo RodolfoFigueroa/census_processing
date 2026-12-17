@@ -16,7 +16,12 @@ from census_processing.defs.assets.education.location_corrections import (
 )
 from census_processing.defs.resources import PathResource
 from census_processing.readers.location_corrections import FIELDS
-from tests.education_sql import replace_corrections, report_sql, stage_education
+from tests.education_sql import (
+    replace_corrections,
+    report_sql,
+    stage_decision,
+    stage_education,
+)
 from tests.formato_911_helpers import report
 from tests.sql_helpers import DBT, render_sql, sqlite_database, sqlite_sql
 
@@ -173,23 +178,10 @@ def test_duplicate_report_fails_pre_hook(tmp_path: Path) -> None:
             _validate(db)
 
 
-def test_denue_requires_review_and_outside_explanation(tmp_path: Path) -> None:
+def test_outside_review_requires_explanation(tmp_path: Path) -> None:
     with sqlite_database() as db:
         stage_education(db, pd.DataFrame([TARGET]), boundary=BOUNDARY)
-        # An exact CCT in the directory alone never authorizes selection.
         outside = REVIEW | {"latitude": "31.73"}
-        candidate = _load(tmp_path, outside).geometry.iloc[0].wkb
-        db.execute("create table denue (clavecct, geometry)")
-        db.execute("insert into denue values (?, ?)", (REVIEW["clavecct"], candidate))
-        query = report_sql()
-        _validate(db)
-        assert db.execute(query).fetchone()[-5:] == (
-            None,
-            "unresolved",
-            None,
-            "missing_entry",
-            None,
-        )
         for explanation in ("", "School entrance across the 2020 municipal line."):
             frame = _load(tmp_path, outside | {"boundary_explanation": explanation})
             replace_corrections(db, frame.to_wkb())
@@ -198,7 +190,19 @@ def test_denue_requires_review_and_outside_explanation(tmp_path: Path) -> None:
                     _validate(db)
                 continue
             _validate(db)
-            row = db.execute(query).fetchone()
+            candidate = frame.geometry.iloc[0].wkb
+            stage_decision(
+                db,
+                TARGET,
+                (
+                    candidate,
+                    "corrected",
+                    "manual_" + REVIEW["evidence_source"],
+                    "manual_exception",
+                    None,
+                ),
+            )
+            row = db.execute(report_sql()).fetchone()
             assert row[: len(TARGET)] == tuple(TARGET.values())
             assert row[-5:] == (
                 candidate,
@@ -228,10 +232,36 @@ def test_override_only_affects_the_reviewed_report(tmp_path: Path) -> None:
     with sqlite_database() as db:
         stage_education(db, pd.DataFrame(reports), entries, BOUNDARY)
         sql = report_sql() + " order by periodo, turno"
+        stage_decision(
+            db, reports[0], (None, "unresolved", None, "missing_identity", None)
+        )
+        for row in reports[1:]:
+            stage_decision(
+                db, row, (original, "retained", "sep_2025", "school_identity", 0)
+            )
         automatic = db.execute(sql).fetchall()
         assert automatic[1][-4] == "retained"
-        replace_corrections(db, _load(tmp_path, REVIEW).to_wkb())
+        correction = _load(tmp_path, REVIEW)
+        replace_corrections(db, correction.to_wkb())
         _validate(db)
+        validation = sqlite_sql(render_sql("{{ invalid_sep_decisions() }}"))
+        assert db.execute(validation).fetchone()[-1] == "missing reviewed point"
+        db.execute(
+            "delete from staging.sep_location_decisions_prepared "
+            "where periodo='I2526' and turno='1'"
+        )
+        stage_decision(
+            db,
+            TARGET,
+            (
+                correction.geometry.iloc[0].wkb,
+                "corrected",
+                "manual_" + REVIEW["evidence_source"],
+                "manual_exception",
+                50,
+            ),
+        )
+        assert not db.execute(validation).fetchall()
         reviewed = db.execute(sql).fetchall()
         assert reviewed[::2] == automatic[::2]
         assert reviewed[1][:-5] == automatic[1][:-5]

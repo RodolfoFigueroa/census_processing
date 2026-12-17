@@ -1,11 +1,13 @@
 """Offline equivalents for the PostgreSQL operations in the SEP report model."""
 
 import re
+from collections.abc import Mapping
 from sqlite3 import Connection
 
 import pandas as pd
 import shapely
 
+from census_processing.readers.formato_911 import KEY
 from census_processing.readers.location_corrections import FIELDS
 from tests.sql_helpers import DBT, render_sql, sqlite_sql
 
@@ -27,23 +29,55 @@ def _distance(a: bytes | None, b: bytes | None) -> float | None:
 def register_education_sql(connection: Connection) -> None:
     connection.create_function("ST_Covers", 2, _covers)
     connection.create_function("ST_Distance", 2, _distance)
-    connection.create_function("ST_Equals", 2, lambda a, b: _distance(a, b) == 0)
+    connection.create_function(
+        "ST_GeometryType", 1, lambda wkb: "ST_" + shapely.from_wkb(wkb).geom_type
+    )
+    connection.create_function(
+        "ST_IsEmpty", 1, lambda wkb: shapely.from_wkb(wkb).is_empty
+    )
+    connection.create_function(
+        "ST_IsValid", 1, lambda wkb: shapely.from_wkb(wkb).is_valid
+    )
+    connection.create_function(
+        "ST_SRID", 1, lambda wkb: int(shapely.get_srid(shapely.from_wkb(wkb))) or 6372
+    )
     connection.create_function(
         "translate",
         3,
         lambda value, src, dest: value.translate(str.maketrans(src, dest)),
     )
     connection.create_function(
-        "regexp_replace", 4, lambda text, pattern, repl, _: re.sub(pattern, repl, text)
+        "regexp_replace",
+        4,
+        lambda text, pattern, repl, _: (
+            None if text is None else re.sub(pattern, repl, text)
+        ),
     )
     connection.create_function(
-        "regexp", 2, lambda pattern, value: bool(re.search(pattern, value))
+        "regexp",
+        2,
+        lambda pattern, value: (
+            None if value is None else bool(re.search(pattern, value))
+        ),
     )
 
 
-def report_sql(**thresholds: int) -> str:
+def report_sql() -> str:
     # Spatial index configuration is verified separately in the contract tests.
-    return sqlite_sql(render_sql(MODEL.split("}}", 1)[1], variables=thresholds))
+    return sqlite_sql(render_sql(re.sub(r"(?m)^--.*$", "", MODEL.split("}}", 1)[1])))
+
+
+Location = tuple[bytes | None, str, str | None, str, float | None]
+
+
+def stage_decision(
+    connection: Connection, report: Mapping[str, object], location: Location
+) -> None:
+    connection.execute(
+        "insert into staging.sep_location_decisions_prepared "
+        "values (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (*(report[field] for field in KEY), *location),
+    )
 
 
 def replace_corrections(connection: Connection, frame: pd.DataFrame) -> None:
@@ -70,13 +104,6 @@ def stage_education(
         "cv_cct",
         "geometry",
         "c_nombre",
-        "inmueble_c_vialidad_principal",
-        "inmueble_n_extnum",
-        "inmueble_c_extalf",
-        "inmueble_n_intnum",
-        "inmueble_c_intalf",
-        "inmueble_c_nom_asen",
-        "inmueble_cv_loc",
         "tiponivelsub_c_servicion2",
     ):
         if field not in entries:
@@ -106,6 +133,11 @@ def stage_education(
     boundary.to_sql("geometry_2020_mun", connection, index=False)
     connection.executescript("""
         attach database ':memory:' as staging;
+        create table staging.sep_location_decisions_prepared (
+            periodo text, clavecct text, nivel text, turno text, geometry blob,
+            location_status text, location_source text, location_reason text,
+            location_displacement_m real
+        );
         create table staging.sep_formato_911_prepared as select * from reports;
         create table staging.sep_centros_trabajo_prepared as select * from entries;
         create table staging.imip_prepared as select * from municipal;

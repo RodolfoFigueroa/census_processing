@@ -8,8 +8,10 @@ models:
       Counts and the locality key come from the report, regardless of catalogue coverage.
     config:
       pre_hook:
+        - "{{ lock_sep_publication_inputs() }}"
         - "{{ log_formato_911_selection() }}"
         - "{{ validate_location_corrections() }}"
+        - "{{ validate_sep_decisions() }}"
       post_hook: "{{ log_sep_coverage() }}"
       meta:
         spatial: true
@@ -500,27 +502,37 @@ models:
         description: >
           Selected EPSG:6372 point. Unassessed reports carry the paired SEP
           point when available. Unresolved reports have no selected point.
-          IMIP points can fall outside Juárez. The municipality code remains
+          IMIP and DENUE points can fall outside Juárez. The municipality code remains
           the one reported by SEP.
       - name: location_status
         data_type: text
         description: >
-          Juárez (08037) reports are retained, corrected or unresolved.
+          In Juárez (08037), retained means paired SEP, corrected means a
+          different source and unresolved means no point was selected.
           Other reports are unassessed. Filter to retained and corrected for assessed maps.
         constraints:
           - type: not_null
       - name: location_source
         data_type: text
         description: >
-          Point source, null without a point. For SEP use the named edition
-          and report CCT. For Instituto Municipal de Investigación y Planeación
+          Point source, null without a point. For SEP, sep_<catalogue_year>
+          identifies the paired or alternate edition for the report CCT. For Instituto Municipal de Investigación y Planeación
           de Ciudad Juárez (IMIP), imip_<edition>/<layer>/<source_record>
-          identifies the staged shapefile record. For a manual_exception,
+          identifies the staged shapefile record. denue_<edition>/<id> identifies
+          a DENUE establishment supplying its own point. For a manual_exception,
           manual_<evidence_source> identifies the reviewed evidence. Retrieve
           the justification by full report key in location_corrections.csv.
       - name: location_reason
         data_type: text
-        description: Machine-readable reason for the location decision or absence of a point.
+        description: >-
+          In scope, manual_exception marks a reviewed correction and denue_fallback
+          uses the directory point. corroborated_position resolves a position
+          conflict. campus_agreement, denue_agreement and address_agreement
+          indicate support from historical premises, the directory or addresses.
+          school_identity indicates sufficient identity evidence. Unresolved
+          reports distinguish missing_identity, unusable_point and competing_premises.
+          Unassessed reports use outside_assessment_scope, missing_entry or
+          unusable_point according to paired catalogue availability.
         constraints:
           - type: not_null
       - name: location_displacement_m

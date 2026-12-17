@@ -6,6 +6,9 @@ from dagster_azure.blob import (
 )
 
 import dagster as dg
+from census_processing.defs.assets.education.reconciliation.assets import (
+    decision_manager,
+)
 from census_processing.defs.resources import PathResource
 
 
@@ -21,6 +24,7 @@ def defs() -> dg.Definitions:
                 account_url=dg.EnvVar("AZURE_STORAGE_ACCOUNT_URL"),
                 credential=AzureBlobStorageDefaultCredential(),
             ),
+            "decision_manager": decision_manager,
             "path_resource": PathResource(config_path=str(root_path / "config")),
         },
     )

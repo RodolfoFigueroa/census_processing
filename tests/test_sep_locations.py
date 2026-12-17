@@ -1,254 +1,276 @@
-import math
-import sqlite3
+"""Build the report model offline with staged decisions and the real dbt hooks."""
 
-import geopandas as gpd
+from collections import Counter
+from sqlite3 import Connection, OperationalError
+from types import SimpleNamespace
+
 import pandas as pd
 import pytest
-from shapely.geometry import Point, box
+import shapely
+import yaml
+from shapely import Point, box
 
-from tests.education_sql import report_sql, stage_education
-from tests.formato_911_helpers import report
-from tests.sql_helpers import sqlite_database
+from tests.education_sql import (
+    Location,
+    replace_corrections,
+    report_sql,
+    stage_decision,
+    stage_education,
+)
+from tests.formato_911_helpers import STAGED_FIELDS, report
+from tests.sql_helpers import DBT, render_sql, sqlite_database, sqlite_sql
 
-Report = dict[str, str | int | None]
+EDUCATION = DBT / "models/education"
+REPORT = report(
+    cve_loc="080370643",
+    clavecct="08TEST0001",
+    turno="01",
+    n_cct="José Martí",
+    domicilio="Calle Norte 1",
+)
+PAIRED = Point(10, 10).wkb
+ALTERNATE = Point(13, 14).wkb
+IMIP = "imip_2025-2026/Primarias_2025-2026/71"
+DENUE = "denue_2024_11/8594944"
+UNRESOLVED: Location = (None, "unresolved", None, "missing_identity", None)
+RETAINED: Location = (PAIRED, "retained", "sep_2024", "school_identity", 0)
+REVIEW = {
+    "periodo": "I2425",
+    "clavecct": "08TEST0001",
+    "nivel": "PRIMARIA",
+    "turno": "02",
+    "expected_name": "José Martí",
+    "expected_address": "Calle Norte 1",
+    "evidence_source": "visit",
+    "justification": "Confirmed entrance",
+    "boundary_explanation": None,
+    "geometry": ALTERNATE,
+}
+# Replace only the input digest query (PostgreSQL composite records and PostGIS).
+# This fixture has one paired CCT. The actual pre-hook compares the table comment.
+IDENTITY = """
+    select hex(geometry) ||
+        coalesce((select justification from staging.location_corrections_prepared), '')
+        as input_identity
+    from staging.sep_centros_trabajo_prepared where catalogue_year = 2024
+"""
 
-POINTS = gpd.GeoSeries(
-    gpd.points_from_xy([-106.485, -106.49, -106.490001], [31.7465] * 3), crs=4326
-).to_crs(6372)
-INSIDE, EDGE, OUTSIDE = POINTS.to_wkb()
-MUNICIPALITY = box(POINTS[1].x, POINTS[0].y - 500, POINTS[0].x + 500, POINTS[0].y + 500)
+
+def _refresh_comment(db: Connection) -> None:
+    identity = db.execute(IDENTITY).fetchone()[0]
+    db.create_function("obj_description", 2, lambda *_: identity)
+    db.create_function("to_regclass", 1, lambda relation: relation)
 
 
-def _report(cct: str, **fields: str | int | None) -> Report:
-    return report(cve_loc="080370001", clavecct=cct) | fields
+def _build(db: Connection) -> None:
+    models = yaml.safe_load((EDUCATION / "schema.yml").read_text())["models"]
+    config = next(m["config"] for m in models if m["name"] == "sep_formato_911")
+    digest = render_sql("{{ sep_reconciliation_identity() }}")
+
+    def run_query(query: str) -> SimpleNamespace:
+        query = " ".join(query.split()).replace(digest, IDENTITY)
+        return SimpleNamespace(rows=db.execute(sqlite_sql(query)).fetchall())
+
+    for hook in config["pre_hook"]:
+        sql = render_sql(
+            hook, execute=True, run_query=run_query, log=lambda *_args, **_kwargs: None
+        )
+        if sql:
+            # SQLite has no LOCK TABLE. Require the staging relation to exist.
+            assert sql.startswith(
+                'lock table "staging"."sep_location_decisions_prepared"'
+            )
+            db.execute("select * from staging.sep_location_decisions_prepared limit 0")
+    db.execute("create table sep_formato_911 as " + report_sql())
 
 
-def _entry(cct: str, **changes: str | int | bytes | None) -> dict[str, object]:
-    return {
-        "catalogue_year": 2024,
-        "cv_cct": cct,
-        "geometry": INSIDE,
-    } | changes
-
-
-def _assess(
-    reports: list[Report], entries: list[dict[str, object]], **thresholds: int
-) -> list[sqlite3.Row]:
-    boundary = gpd.GeoDataFrame(
-        {"cvegeo": ["08037", "08028"]},
-        geometry=[MUNICIPALITY, POINTS[2].buffer(50)],
-        crs=6372,
+def _entries() -> pd.DataFrame:
+    return pd.DataFrame(
+        [
+            {"catalogue_year": year, "cv_cct": REPORT["clavecct"], "geometry": point}
+            for year, point in [(2024, PAIRED), (2025, ALTERNATE)]
+        ]
     )
+
+
+def test_publish_only_decisions_and_preserve_the_national_inventory() -> None:
+    cases: list[tuple[dict[str, str | int | None], Location]] = [
+        (REPORT, RETAINED),
+        (
+            REPORT | {"turno": "02"},
+            (ALTERNATE, "corrected", "manual_visit", "manual_exception", 5),
+        ),
+        (
+            REPORT | {"periodo": "I2526"},
+            (PAIRED, "corrected", "sep_2024", "campus_agreement", 5),
+        ),
+        (
+            REPORT | {"nivel": "SECUNDARIA"},
+            (Point(-2, 10).wkb, "corrected", IMIP, "denue_agreement", 12),
+        ),
+        (
+            REPORT | {"clavecct": "08XYZ0002Z"},
+            (Point(-5, 10).wkb, "corrected", DENUE, "denue_fallback", None),
+        ),
+        (
+            REPORT | {"turno": "03"},
+            (None, "unresolved", None, "competing_premises", None),
+        ),
+        (REPORT | {"turno": "04"}, (None, "unresolved", None, "unusable_point", None)),
+        (
+            REPORT
+            | {
+                "clavecct": "08XYZ0003Z",
+                "subnivel": "PRIMARIA CONAFE",
+                "aula_u_t": 0,
+                "aula_aexi": 0,
+                "gpos_t": 1,
+                "insc_t": 23,
+            },
+            UNRESOLVED,
+        ),
+    ]
+    outside: list[tuple[dict[str, str | int | None], Location]] = [
+        (
+            REPORT | {"cve_loc": "990370001", "turno": "05"},
+            (PAIRED, "unassessed", "sep_2024", "outside_assessment_scope", 0),
+        ),
+        (
+            REPORT | {"cve_loc": "080280001", "periodo": "I2526", "turno": "06"},
+            (ALTERNATE, "unassessed", "sep_2025", "outside_assessment_scope", 0),
+        ),
+        (
+            REPORT | {"periodo": "I2627"},
+            (None, "unassessed", None, "missing_entry", None),
+        ),
+    ]
+    inventory = cases + outside
     with sqlite_database() as db:
         stage_education(
-            db,
-            pd.DataFrame(reports, dtype=object),
-            pd.DataFrame(entries),
-            boundary.to_wkb(),
+            db, pd.DataFrame([row for row, _ in inventory], dtype=object), _entries()
         )
-        db.row_factory = sqlite3.Row
-        return db.execute(report_sql(**thresholds)).fetchall()
-
-
-def test_boundary_and_national_outcomes() -> None:
-    assert POINTS.covered_by(MUNICIPALITY).tolist() == [True, True, False]
-    reports = [
-        _report("EDGE", cve_loc="080370643"),
-        _report("OUTSIDE"),
-        _report("MISSING"),
-        _report("INVALID"),
-        _report("OUTSIDE", periodo="I2526", cve_loc="080280001"),
-        _report("NAMESAKE", cve_loc="990370001"),
-        _report("LATER", periodo="I2627"),
-    ]
-    entries = [
-        _entry("EDGE", geometry=EDGE),
-        _entry("OUTSIDE", geometry=OUTSIDE),
-        _entry("MISSING", catalogue_year=2025),
-        _entry("INVALID", geometry=None),
-        _entry("OUTSIDE", catalogue_year=2025),
-        _entry("NAMESAKE"),
-    ]
-    rows = _assess(reports, entries)
-    assert len(rows) == len(reports)
-    assert {(r["clavecct"], r["periodo"]): tuple(r[-5:]) for r in rows} == {
-        ("EDGE", "I2425"): (EDGE, "retained", "sep_2024", "credible_original", 0),
-        ("OUTSIDE", "I2425"): (None, "unresolved", None, "outside_municipality", None),
-        ("MISSING", "I2425"): (None, "unresolved", None, "missing_entry", None),
-        ("INVALID", "I2425"): (None, "unresolved", None, "unusable_point", None),
-        ("OUTSIDE", "I2526"): (
-            INSIDE,
-            "unassessed",
-            "sep_2025",
-            "outside_assessment_scope",
-            0,
-        ),
-        ("NAMESAKE", "I2425"): (
-            INSIDE,
-            "unassessed",
-            "sep_2024",
-            "outside_assessment_scope",
-            0,
-        ),
-        ("LATER", "I2627"): (None, "unassessed", None, "missing_entry", None),
-    }
+        replace_corrections(db, pd.DataFrame([REVIEW]))
+        for row, decision in reversed(cases):
+            stage_decision(db, row, decision)
+        _refresh_comment(db)
+        _build(db)
+        rows = db.execute("select * from sep_formato_911").fetchall()
+        assert Counter(
+            (row[: len(STAGED_FIELDS)], row[-5:]) for row in rows
+        ) == Counter((tuple(row.values()), location) for row, location in inventory)
+        assert db.execute(
+            "select insc_t, aula_u_t, enrollment_without_classrooms, "
+            "classroom_count_missing from sep_formato_911 where conafe_zero_classrooms"
+        ).fetchall() == [(23, 0, True, False)]
+        model = (EDUCATION / "sep_centros_trabajo.sql").read_text()
+        published = db.execute(render_sql(model.split("}}", 1)[1]))
+        assert Counter(published) == Counter(
+            db.execute("select * from staging.sep_centros_trabajo_prepared")
+        )
 
 
 @pytest.mark.parametrize(
-    ("count", "streets", "thresholds", "reason"),
+    ("change", "issue"),
     [
-        (9, 5, {}, "credible_original"),
-        (10, 4, {}, "shared_point"),
-        (10, 5, {}, "incompatible_addresses"),
-        (9, 5, {"sep_cluster_min_ccts": 9}, "incompatible_addresses"),
-        (10, 4, {"sep_cluster_min_addresses": 4}, "incompatible_addresses"),
-        (10, 5, {"sep_cluster_min_ccts": 11}, "credible_original"),
-        (10, 5, {"sep_cluster_min_addresses": 6}, "shared_point"),
+        ("drop table staging.sep_location_decisions_prepared", "no such table"),
+        ("delete from staging.sep_location_decisions_prepared", "missing decision"),
+        (
+            (
+                "insert into staging.sep_location_decisions_prepared "
+                "select * from staging.sep_location_decisions_prepared"
+            ),
+            "duplicate decision",
+        ),
+        (
+            "update staging.sep_formato_911_prepared set cve_loc='080280001'",
+            "unexpected decision",
+        ),
+        (
+            "update staging.sep_location_decisions_prepared set turno = '1'",
+            "missing decision",
+        ),
     ],
 )
-def test_cluster_thresholds(
-    count: int, streets: int, thresholds: dict[str, int], reason: str
-) -> None:
-    distinct = [
-        "Av. México Norte #2",
-        "AVENIDA MEXICO SUR 2",
-        "Calle 5",
-        "Calle 6",
-        "AVENIDA MEXICO NORTE 3",
-    ]
-    addresses = [
-        *distinct[:streets],
-        " AVDA  MÉXICO  NTE. NUM. 2",
-        "S/N",
-        None,
-        "DOMICILIO CONOCIDO",
-        "CALLE SIN NOMBRE",
-        "Av México Norte sin número",
-    ]
-    reports = [_report(str(i), domicilio=addresses[i]) for i in range(count)]
-    reports.append(reports[0] | {"turno": "2", "n_turno": "VESPERTINO"})
-    entries = [_entry(str(i)) for i in range(count)]
-    rows = _assess(reports, entries, **thresholds)
-    assert len(rows) == count + 1
-    assert {r["location_reason"] for r in rows} == {reason}
-    if reason == "incompatible_addresses":
-        assert all(r[-5:] == (None, "unresolved", None, reason, None) for r in rows)
-    else:
-        assert all(r[-5:] == (INSIDE, "retained", "sep_2024", reason, 0) for r in rows)
-
-
-def test_shared_campus_does_not_supply_conflicting_streets() -> None:
-    variants = [
-        "Blvd. Juárez 10",
-        "BOULEVARD JUAREZ NO. 10",
-        "Bulevar Juárez #10",
-        "BVD JUAREZ EXT 10 INT 2",
-        "Bvd. Juárez Exterior 10 Interior 3",
-        "Bvd Juárez S/N",
-        "Bvd Juárez sin número",
-        "S/N",
-        None,
-        "",
-    ]
-    reports = [_report(str(i), domicilio=address) for i, address in enumerate(variants)]
-    rows = _assess(
-        reports, [_entry(str(i)) for i in range(10)], sep_cluster_min_addresses=2
-    )
-    assert len(rows) == 10
-    assert all(r["location_reason"] == "shared_point" for r in rows)
-    assert all(r["geometry"] == INSIDE for r in rows)
+def test_reject_incomplete_handoff(change: str, issue: str) -> None:
+    with sqlite_database() as db:
+        stage_education(db, pd.DataFrame([REPORT]), _entries())
+        stage_decision(db, REPORT, UNRESOLVED)
+        db.execute(change)
+        _refresh_comment(db)
+        with pytest.raises((ValueError, OperationalError), match=issue):
+            _build(db)
+        assert not db.execute(
+            "select * from sqlite_master where name='sep_formato_911'"
+        ).fetchall()
 
 
 @pytest.mark.parametrize(
-    ("pine", "other", "expected"),
+    "decision",
     [
+        (None, "unresolved", None, None, None),
+        (None, "unresolved", None, "school_identity", None),
+        (None, "unresolved", IMIP, "unusable_point", None),
+        (None, "unresolved", None, "unusable_point", 0),
+        (PAIRED, "unresolved", None, "unusable_point", None),
+        (PAIRED, "unassessed", "sep_2024", "school_identity", 0),
+        (PAIRED, "retained", None, "school_identity", 0),
+        (PAIRED, "retained", IMIP, "school_identity", 0),
+        (PAIRED, "retained", "sep_2024", "school_identity", 1),
+        (PAIRED, "retained", "sep_2024", None, 0),
+        (None, "corrected", IMIP, "denue_agreement", None),
+        (ALTERNATE, "corrected", "sep_2025", "address_agreement", None),
+        (PAIRED, "corrected", "sep_2025", "address_agreement", 0),
+        (PAIRED, "corrected", "manual_visit", "manual_exception", 0),
+        (PAIRED, "corrected", DENUE, "denue_agreement", 0),
+        (PAIRED, "corrected", IMIP, "denue_fallback", 0),
+        (PAIRED, "corrected", "imip_2025", "school_identity", 0),
+        (PAIRED, "corrected", IMIP, "school_identity", -1),
+        (Point().wkb, "corrected", IMIP, "school_identity", 0),
+        (box(1, 2, 3, 4).wkb, "corrected", IMIP, "school_identity", 0),
         (
-            ["Calle Pino", "Pino"],
-            ["Calle Abeto", "Calle Sauce", "Calle Roble"],
-            "shared_point",
-        ),
-        (
-            ["Calle Pino", "Pino 12", "Pino S/N"],
-            ["Abeto", "Sauce", "Roble"],
-            "shared_point",
-        ),
-        (
-            ["Calle Pino 12", "Pino 12", "Calle Pino"],
-            ["Abeto", "Sauce", "Roble"],
-            "shared_point",
-        ),
-        (
-            ["Calle Pino 12", "Pino 13"],
-            ["Abeto", "Sauce", "Roble"],
-            "incompatible_addresses",
-        ),
-        (
-            ["Calle Pino", "Av. Pino", "Pino"],
-            ["Abeto", "Sauce", "Roble"],
-            "incompatible_addresses",
-        ),
-        (
-            ["Calle Pino 12", "Av. Pino 12", "Pino 12"],
-            ["Abeto", "Sauce", "Roble"],
-            "incompatible_addresses",
-        ),
-        (["Calle Pino 12", "Av. Pino", "Pino 13"], ["Abeto", "Sauce"], "shared_point"),
-        (
-            ["Calle Pino 12", "Av. Pino", "Pino 13"],
-            ["Abeto", "Sauce", "Roble"],
-            "incompatible_addresses",
-        ),
-        (
-            ["Pino Norte", "Calle Pino Sur"],
-            ["Calle 5", "Calle 6", "Av. 5"],
-            "incompatible_addresses",
+            shapely.to_wkb(shapely.set_srid(Point(10, 10), 4326), include_srid=True),
+            "corrected",
+            IMIP,
+            "school_identity",
+            0,
         ),
     ],
 )
-def test_cluster_counts_only_incompatible_street_details(
-    pine: list[str], other: list[str], expected: str
-) -> None:
-    addresses = [*pine, *other]
-    reports = [
-        _report(str(i), domicilio=addresses[i % len(addresses)]) for i in range(10)
-    ]
-    rows = _assess(reports, [_entry(str(i)) for i in range(10)])
-    assert len(rows) == 10
-    assert {row["location_reason"] for row in rows} == {expected}
+def test_reject_invalid_fields(decision: Location) -> None:
+    with sqlite_database() as db:
+        stage_education(db, pd.DataFrame([REPORT]), _entries())
+        stage_decision(db, REPORT, decision)
+        _refresh_comment(db)
+        with pytest.raises(ValueError, match="Invalid Formato 911 decisions"):
+            _build(db)
 
 
-@pytest.mark.parametrize("axis", [0, 1])
-def test_cluster_membership_uses_only_same_cycle_exact_inventory_positions(
-    axis: int,
-) -> None:
-    reports = [_report(str(i), domicilio=f"Calle {i}") for i in range(10)]
-    entries = [_entry(str(i)) for i in range(10)]
-    coordinates = [POINTS[0].x, POINTS[0].y]
-    coordinates[axis] = math.nextafter(coordinates[axis], math.inf)
-    nearby = Point(coordinates).wkb
-    entries[-1]["geometry"] = nearby
-    reports.extend(
-        [
-            _report("OTHER", cve_loc="080280001"),
-            _report("EXCLUDED", nivel="INICIAL"),
-            _report("NEXT", periodo="I2526"),
+@pytest.mark.parametrize("evidence", ["coordinates", "corrections"])
+def test_same_keys_require_current_inputs(evidence: str) -> None:
+    with sqlite_database() as db:
+        row = REPORT | {"turno": "02"}
+        stage_education(db, pd.DataFrame([row]), _entries())
+        replace_corrections(db, pd.DataFrame([REVIEW]))
+        stage_decision(
+            db, row, (ALTERNATE, "corrected", "manual_visit", "manual_exception", 5)
+        )
+        _refresh_comment(db)
+        if evidence == "coordinates":
+            # Same displacement, different paired point.
+            db.execute(
+                "update staging.sep_centros_trabajo_prepared "
+                "set geometry=? where catalogue_year=2024",
+                (Point(16, 18).wkb,),
+            )
+        else:
+            db.execute(
+                "update staging.location_corrections_prepared "
+                "set justification='New evidence'"
+            )
+        with pytest.raises(ValueError, match="Stale Formato 911"):
+            _build(db)
+        _refresh_comment(db)
+        _build(db)
+        assert db.execute("select location_reason from sep_formato_911").fetchall() == [
+            ("manual_exception",)
         ]
-    )
-    entries.extend(
-        [
-            _entry("OTHER"),
-            _entry("EXCLUDED"),
-            _entry("NEXT", catalogue_year=2025),
-            _entry("UNREPORTED"),
-        ]
-    )
-    rows = _assess(reports, entries)
-    assert len(rows) == 12
-    assert all(
-        r["geometry"] == (nearby if r["clavecct"] == "9" else INSIDE) for r in rows
-    )
-    assert all(
-        r["location_reason"] == "credible_original"
-        for r in rows
-        if r["cve_loc"] == "080370001"
-    )

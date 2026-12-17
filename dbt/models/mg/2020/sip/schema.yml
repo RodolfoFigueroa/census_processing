@@ -1,0 +1,49 @@
+version: 2
+
+models:
+  - name: mg_2020_sip
+    description: >
+      Servicios e Instalaciones Puntuales (SIP) from INEGI's Marco Geoestadístico (MG) 2020.
+      Each urban or rural service point retains its reported geographic precision,
+      including observations that share a service number or are identical.
+    config:
+      meta:
+        spatial: true
+        dagster:
+          asset_key: ["mg", "2020", "sip"]
+          group: mg/2020
+
+    constraints:
+      - type: check
+        expression: length(cvegeo) in (9, 13, 16)
+      - type: check
+        expression: >-
+          ST_GeometryType(geometry) = 'ST_Point'
+          and ST_SRID(geometry) = 6372
+          and ST_IsValid(geometry)
+          and not ST_IsEmpty(geometry)
+
+    columns:
+      - name: cvegeo
+        data_type: text
+        description: INEGI locality, AGEB or block identifier as reported.
+        constraints:
+          - type: not_null
+      - name: condicion
+        data_type: text
+      - name: geografico
+        data_type: text
+      - name: nomserv
+        data_type: text
+      - name: tipo
+        data_type: text
+      - name: cve_serv
+        data_type: integer
+        description: Reported service number, which can repeat within a geographic unit.
+      - name: ambito
+        data_type: text
+      - name: geometry
+        data_type: geometry
+        description: Original point in EPSG:6372.
+        constraints:
+          - type: not_null

@@ -54,8 +54,10 @@ def test_formato_911_contract() -> None:
         "group": "education",
     }
     assert model["config"]["pre_hook"] == [
+        "{{ lock_sep_publication_inputs() }}",
         "{{ log_formato_911_selection() }}",
         "{{ validate_location_corrections() }}",
+        "{{ validate_sep_decisions() }}",
     ]
     assert model["config"]["meta"]["spatial"] is True
     assert "{{ config(indexes=spatial_index()) }}" in MODEL
@@ -92,6 +94,20 @@ def test_formato_911_contract() -> None:
         assert column.get("constraints", []) == expected
     assert {c["name"]: c["data_type"] for c in columns[154:]} == LOCATION
     assert all(c["description"] for c in columns[154:])
+    reason = next(c for c in columns if c["name"] == "location_reason")
+    for code in (
+        "manual_exception",
+        "denue_fallback",
+        "corroborated_position",
+        "campus_agreement",
+        "denue_agreement",
+        "address_agreement",
+        "school_identity",
+        "competing_premises",
+        "unusable_point",
+        "missing_identity",
+    ):
+        assert code in reason["description"]
 
 
 def _stage(connection: Connection, reports: list[dict[str, str | int | None]]) -> None:

@@ -8,10 +8,12 @@ from census_processing.defs.assets.education.centros_trabajo import (
     sep_centros_trabajo_prepared,
 )
 from census_processing.defs.assets.education.formato_911 import sep_formato_911_prepared
+from census_processing.defs.assets.education.reconciliation.assets import REPORT_SQL
+from census_processing.readers.formato_911 import KEY
 from tests.centros_trabajo_helpers import write_catalogue
-from tests.education_sql import report_sql, stage_education
+from tests.education_sql import report_sql, stage_decision, stage_education
 from tests.formato_911_helpers import write_archive
-from tests.sql_helpers import DBT, render_sql, sqlite_database
+from tests.sql_helpers import DBT, render_sql, sqlite_database, sqlite_sql
 
 EDUCATION = DBT / "models/education"
 
@@ -29,6 +31,13 @@ def _lookup(
     assert isinstance(entries, gpd.GeoDataFrame)
     with sqlite_database() as connection:
         stage_education(connection, reports, entries.to_wkb())
+        scoped = pd.read_sql(sqlite_sql(REPORT_SQL), connection)
+        for row in scoped.to_dict("records"):
+            stage_decision(
+                connection,
+                {field: row[field] for field in KEY},
+                (None, "unresolved", None, "missing_identity", None),
+            )
         entries_sql = (EDUCATION / "sep_centros_trabajo.sql").read_text()
         connection.execute("create table sep_formato_911 as " + report_sql())
         # Skip the PostGIS index config, as in the catalogue selection test.
@@ -136,7 +145,7 @@ def test_classroom_flags_independent_of_location(tmp_path: Path) -> None:
         catalogue_2025=write_catalogue(tmp_path, 2025, [{"cv_cct": "08TEST0001"}]),
     )
     assert rows[2]["location_status"] == "unresolved"
-    assert rows[2]["location_reason"] == "outside_municipality"
+    assert rows[2]["location_reason"] == "missing_identity"
     assert rows[2]["published_geometry"] == rows[0]["geometry"]
     assert [(r["cve_loc"], r["nivel"], r["geometry"] is None) for r in rows] == [
         ("010370001", "PREESCOLAR", False),
