@@ -1930,10 +1930,10 @@ models:
         dagster:
           asset_key:
             - staging
-            - '2010'
             - scince
+            - '2010'
             - ent
-          group: staging/2010/scince
+          group: staging/scince/2010
     columns:
       - name: cvegeo
         data_type: text
@@ -2219,10 +2219,10 @@ models:
         dagster:
           asset_key:
             - staging
-            - '2010'
             - scince
+            - '2010'
             - mun
-          group: staging/2010/scince
+          group: staging/scince/2010
     columns:
       - name: cvegeo
         data_type: text
@@ -2508,10 +2508,10 @@ models:
         dagster:
           asset_key:
             - staging
-            - '2010'
             - scince
+            - '2010'
             - loc
-          group: staging/2010/scince
+          group: staging/scince/2010
     columns:
       - name: cvegeo
         data_type: text
@@ -2797,10 +2797,10 @@ models:
         dagster:
           asset_key:
             - staging
-            - '2010'
             - scince
+            - '2010'
             - ageb
-          group: staging/2010/scince
+          group: staging/scince/2010
     columns:
       - name: cvegeo
         data_type: text
@@ -3086,10 +3086,10 @@ models:
         dagster:
           asset_key:
             - staging
-            - '2010'
             - scince
+            - '2010'
             - mza
-          group: staging/2010/scince
+          group: staging/scince/2010
     columns:
       - name: cvegeo
         data_type: text

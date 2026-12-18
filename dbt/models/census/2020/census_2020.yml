@@ -1597,9 +1597,9 @@ models:
         dagster:
           asset_key:
             - staging
-            - '2020'
             - census
-          group: staging/2020/census
+            - '2020'
+          group: staging/census/2020
     columns:
       - *cvegeo
       - *graproes
@@ -2839,6 +2839,12 @@ models:
     constraints:
       - type: primary_key
         columns:
+          - cvegeo
+      - type: foreign_key
+        columns:
+          - cvegeo
+        to: ref("geo_unit_2020_mza")
+        to_columns:
           - cvegeo
       - type: check
         expression: char_length(cvegeo) = 16

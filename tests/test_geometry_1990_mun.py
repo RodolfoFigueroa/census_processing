@@ -37,7 +37,7 @@ def test_zip_loading_and_dissolve(tmp_path: Path) -> None:
     parts.rename(columns={"cvegeo": "CLAVE"}).to_file(
         tmp_path / "muni_1990gw.shp", index=False
     )
-    geometry_zip = tmp_path / "boundaries.zip"
+    geometry_zip = tmp_path / "municipal boundaries.zip"
     with ZipFile(geometry_zip, "w") as archive:
         for path in tmp_path.glob("muni_1990gw.*"):
             archive.write(path, path.name)
@@ -142,7 +142,7 @@ def test_geometry_source_asset_wiring() -> None:
     source = yaml.safe_load((DBT / "models/sources.yml").read_text())["sources"][0]
     tables = {table["name"]: table for table in source["tables"]}
     for asset, upstream in (
-        (mun.geometry_1990_mun, dg.AssetKey(["input", "1990", "geometry", "mun"])),
+        (mun.geometry_1990_mun, dg.AssetKey(["input", "geometry_mun", "1990"])),
         (mun.geometry_1990_ent, mun.geometry_1990_mun.key),
     ):
         metadata = asset.metadata_by_key[asset.key]

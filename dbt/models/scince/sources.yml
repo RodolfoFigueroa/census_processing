@@ -9,97 +9,97 @@ sources:
         dagster:
           asset_key:
           - ingest
-          - '2010'
           - scince
+          - '2010'
           - ent
-          group: ingest/2010/scince
+          group: ingest/scince/2010
   - name: scince_2010_mun
     config:
       meta:
         dagster:
           asset_key:
           - ingest
-          - '2010'
           - scince
+          - '2010'
           - mun
-          group: ingest/2010/scince
+          group: ingest/scince/2010
   - name: scince_2010_loc
     config:
       meta:
         dagster:
           asset_key:
           - ingest
-          - '2010'
           - scince
+          - '2010'
           - loc
-          group: ingest/2010/scince
+          group: ingest/scince/2010
   - name: scince_2010_ageb
     config:
       meta:
         dagster:
           asset_key:
           - ingest
-          - '2010'
           - scince
+          - '2010'
           - ageb
-          group: ingest/2010/scince
+          group: ingest/scince/2010
   - name: scince_2010_mza
     config:
       meta:
         dagster:
           asset_key:
           - ingest
-          - '2010'
           - scince
+          - '2010'
           - mza
-          group: ingest/2010/scince
+          group: ingest/scince/2010
   - name: scince_2020_ent
     config:
       meta:
         dagster:
           asset_key:
           - ingest
-          - '2020'
           - scince
+          - '2020'
           - ent
-          group: ingest/2020/scince
+          group: ingest/scince/2020
   - name: scince_2020_mun
     config:
       meta:
         dagster:
           asset_key:
           - ingest
-          - '2020'
           - scince
+          - '2020'
           - mun
-          group: ingest/2020/scince
+          group: ingest/scince/2020
   - name: scince_2020_loc
     config:
       meta:
         dagster:
           asset_key:
           - ingest
-          - '2020'
           - scince
+          - '2020'
           - loc
-          group: ingest/2020/scince
+          group: ingest/scince/2020
   - name: scince_2020_ageb
     config:
       meta:
         dagster:
           asset_key:
           - ingest
-          - '2020'
           - scince
+          - '2020'
           - ageb
-          group: ingest/2020/scince
+          group: ingest/scince/2020
   - name: scince_2020_mza
     config:
       meta:
         dagster:
           asset_key:
           - ingest
-          - '2020'
           - scince
+          - '2020'
           - mza
-          group: ingest/2020/scince
+          group: ingest/scince/2020

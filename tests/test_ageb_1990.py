@@ -8,9 +8,11 @@ from zipfile import ZipFile
 import geopandas as gpd
 import numpy as np
 import pytest
+import rarfile
 from shapely.affinity import translate
 from shapely.geometry import MultiPolygon, Polygon, box
 
+import dagster as dg
 from census_processing.defs.assets.geometry.geometry_1990 import ageb as loader
 from census_processing.defs.assets.geometry.geometry_1990 import scince
 from census_processing.defs.assets.geometry.geometry_1990.ageb import (
@@ -18,7 +20,6 @@ from census_processing.defs.assets.geometry.geometry_1990.ageb import (
 )
 from census_processing.defs.assets.geometry.geometry_1990.scince import (
     INDEX_RECORD,
-    PNF_RECORD_BYTES,
     Boundary,
     decode_map,
     decode_part,
@@ -28,6 +29,11 @@ from census_processing.defs.assets.geometry.geometry_1990.scince import (
 from census_processing.defs.assets.geometry.geometry_1990.zip import (
     load_geometry_zip,
 )
+from census_processing.defs.assets.scince.scince_1990 import scince_1990
+from census_processing.ingestion.builder import build_assets
+from census_processing.ingestion.historical import READERS
+from census_processing.input_manifest import load_manifest
+from tests.azure_helpers import FakeAzure
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -37,8 +43,7 @@ PREFIX = "010010001"
 
 def pnf(*labels: str) -> bytes:
     return b"".join(
-        b"\x05" + label.encode("ascii") + b"\x08" + b" " * (PNF_RECORD_BYTES - 7)
-        for label in labels
+        b"\x05" + label.encode("ascii") + b"\x08      42" * 71 for label in labels
     )
 
 
@@ -132,9 +137,33 @@ def test_zip_loader_is_independent_of_scince(inputs: Inputs) -> None:
 
 def test_combined_geometry_preserves_zip_rows_and_aligns_missing_agebs(
     inputs: Inputs,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     primary = load_geometry_zip(inputs.geometry_zip)
-    output = load_1990_ageb_geometries(inputs.geometry_zip, inputs.scince_rar)
+    monkeypatch.setattr(rarfile, "RarFile", ZipFile)
+    files = [
+        file
+        for file in load_manifest()
+        if file.edition == "1990" and file.dataset in {"geometry_ageb", "scince"}
+    ]
+    azure = FakeAzure(
+        {
+            "input/1990/AGEBs 90_TecMonty_aj.zip": inputs.geometry_zip.read_bytes(),
+            "input/1990/SCINCE1990.rar": inputs.scince_rar.read_bytes(),
+        }
+    )
+    run = dg.materialize(
+        build_assets(files, READERS, project_root=tmp_path),
+        resources={"azure_blob_storage": azure, "postgres_manager": dg.mem_io_manager},
+    )
+    assert sorted(azure.downloads) == sorted(azure.blobs)
+    statistics = run.output_for_node(scince_1990.node_def.name)
+    assert statistics.cvegeo.tolist() == [
+        PREFIX + suffix
+        for suffix in ("0010", "0020", "0030", "0040", "005A", "0060", "0070")
+    ]
+    output = run.output_for_node(load_1990_ageb_geometries.op.name)
     assert isinstance(output, gpd.GeoDataFrame)
     result = output.set_index("cvegeo")
     assert set(result.index) == {

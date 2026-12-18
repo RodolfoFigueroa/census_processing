@@ -92,16 +92,11 @@ def read_scince_dbf(path: Path) -> pd.DataFrame:
 
 @contextmanager
 def extracted_scince_archive(
-    directory: Path, year: int, state_code: str
-) -> Generator[tuple[Path, Path, str]]:
+    path: Path, year: int, state_code: str
+) -> Generator[tuple[Path, Path]]:
     """Extract once for all themes, cleaning up even if processing fails."""
-    filename = (
-        f"{state_code}_SCINCE_zip.zip"
-        if year == 2010
-        else f"SCINCE2020_DATOS_{state_code}.zip"
-    )
     with (
-        zipfile.ZipFile(directory / filename) as archive,
+        zipfile.ZipFile(path) as archive,
         tempfile.TemporaryDirectory() as temporary,
     ):
         extraction_root = Path(temporary) / "archive"
@@ -117,7 +112,7 @@ def extracted_scince_archive(
                 stdout=subprocess.DEVNULL,
             )
             root = next((extraction_root / "app").glob(f"{state_code}*"))
-        yield root, extraction_root, filename
+        yield root, extraction_root
 
 
 def read_scince_theme(
@@ -171,26 +166,22 @@ def read_scince_level(
 
 
 def read_scince_archive(
-    directory: Path, year: int, state_code: str, level: str
+    path: Path, year: int, state_code: str, level: str
 ) -> pd.DataFrame:
-    with extracted_scince_archive(directory, year, state_code) as (
-        root,
-        extraction_root,
-        filename,
-    ):
+    with extracted_scince_archive(path, year, state_code) as (root, extraction_root):
         frame = read_scince_level(root, extraction_root, year, level)
         frame["_source_file"] = pd.Series(
-            filename, index=frame.index, dtype=STRING_DTYPE
+            path.name, index=frame.index, dtype=STRING_DTYPE
         )
         return frame
 
 
-def load_scince(directory: Path, year: int, level: str) -> pd.DataFrame:
+def load_scince(paths: Mapping[str, Path], year: int, level: str) -> pd.DataFrame:
     """Keep only combined Arrow-backed state frames until the national concatenation."""
     return pd.concat(
         [
-            read_scince_archive(directory, year, f"{state:02d}", level)
-            for state in range(1, 33)
+            read_scince_archive(path, year, state, level)
+            for state, path in paths.items()
         ],
         ignore_index=True,
     )

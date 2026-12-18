@@ -3,9 +3,7 @@ from zipfile import ZipFile
 
 import pandas as pd
 import pytest
-import yaml
 
-import dagster as dg
 from census_processing.defs.assets.education.formato_911 import sep_formato_911_prepared
 from census_processing.readers.formato_911 import (
     EDITIONS,
@@ -14,7 +12,6 @@ from census_processing.readers.formato_911 import (
     read_formato_911_archive,
 )
 from tests.formato_911_helpers import DESCRIPTIONS, FIELDS, STAGED_FIELDS, write_archive
-from tests.sql_helpers import DBT
 
 
 @pytest.mark.parametrize("edition", EDITIONS)
@@ -174,20 +171,3 @@ def test_complete_replacement_preserves_all_levels_and_shifts(tmp_path: Path) ->
         first.sort_values(KEY, ignore_index=True),
         second.sort_values(KEY, ignore_index=True),
     )
-
-
-def test_staging_metadata_and_dependencies() -> None:
-    asset = sep_formato_911_prepared
-    assert asset.key == dg.AssetKey(["staging", "education", "formato_911"])
-    assert asset.keys_by_input_name == {
-        f"zip_{year}": dg.AssetKey(["input", "sep", "formato_911", year])
-        for year in ("2024_2025", "2025_2026")
-    }
-    assert asset.get_io_manager_key_for_asset_key(asset.key) == "postgres_manager"
-    metadata = asset.metadata_by_key[asset.key]
-    assert metadata["table"] == "sep_formato_911_prepared"
-    sources = yaml.safe_load((DBT / "models/sources.yml").read_text())["sources"]
-    source = next(s for s in sources if s["name"] == "census_staging")
-    assert source["schema"] == metadata["schema"] == "staging"
-    table = next(t for t in source["tables"] if t["name"] == metadata["table"])
-    assert dg.AssetKey(table["config"]["meta"]["dagster"]["asset_key"]) == asset.key

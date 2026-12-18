@@ -34,10 +34,10 @@ def _validate_geometries(frame: gpd.GeoDataFrame, length: int) -> None:
 
 @dg.asset(
     key=["staging", "geometry", "1990", "mun"],
-    ins={"geometry_zip": dg.AssetIn(key=["input", "1990", "geometry", "mun"])},
+    ins={"geometry_zip": dg.AssetIn(key=["input", "geometry_mun", "1990"])},
     io_manager_key="postgres_manager",
     metadata={"schema": "staging", "table": "geometry_1990_mun_prepared"},
-    group_name="staging/1990/geometry",
+    group_name="staging/geometry/1990",
 )
 def geometry_1990_mun(geometry_zip: Path) -> gpd.GeoDataFrame:
     frame = gpd.read_file(f"/vsizip/{geometry_zip.resolve()}/muni_1990gw.shp")
@@ -53,7 +53,7 @@ def geometry_1990_mun(geometry_zip: Path) -> gpd.GeoDataFrame:
     deps=[geometry_1990_mun],
     io_manager_key="postgres_manager",
     metadata={"schema": "staging", "table": "geometry_1990_ent_prepared"},
-    group_name="staging/1990/geometry",
+    group_name="staging/geometry/1990",
 )
 def geometry_1990_ent(postgres_resource: PostgresResource) -> gpd.GeoDataFrame:
     """Dissolve prepared municipality coverage into derived state boundaries."""

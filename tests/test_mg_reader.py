@@ -19,7 +19,9 @@ from cfc_dagster_utils.resources import PostgresResource
 from pyproj import CRS
 from shapely.geometry import LineString, MultiLineString, Point, box
 
-from census_processing.defs.assets.mg.mg_2020 import fm_prepared, sip_prepared
+from census_processing.ingestion.builder import build_assets
+from census_processing.ingestion.geometry import READERS
+from census_processing.input_manifest import load_manifest
 from census_processing.readers import mg
 from tests.mg_sql import COLUMNS, INTEGERS, model_sql, public_columns, sql_type
 from tests.sql_helpers import sqlite_database
@@ -107,10 +109,12 @@ def members(
     }
 
 
-def write_state(directory: Path, state: str, contents: dict[str, bytes]) -> None:
-    with ZipFile(directory / f"{state}_fixture.zip", "w") as archive:
+def write_state(directory: Path, state: str, contents: dict[str, bytes]) -> Path:
+    path = directory / f"{state}_fixture.zip"
+    with ZipFile(path, "w") as archive:
         for name, data in contents.items():
             archive.writestr(name, data)
+    return path
 
 
 def check_layout(frame: pd.DataFrame, layer: mg.Layer) -> None:
@@ -128,8 +132,10 @@ def check_layout(frame: pd.DataFrame, layer: mg.Layer) -> None:
 
 def test_both_national_layers(tmp_path: Path) -> None:
     states = [f"{i:02d}" for i in range(1, 33)]
+    paths = {}
+    (tmp_path / "01_extra.zip").write_bytes(b"undeclared")
     for state in states:
-        write_state(
+        paths[state] = write_state(
             tmp_path,
             state,
             {
@@ -142,7 +148,7 @@ def test_both_national_layers(tmp_path: Path) -> None:
         )
     for layer in ("fm", "sip"):
         with patch.object(pyogrio, "open_arrow", wraps=pyogrio.open_arrow) as opened:
-            frames = list(mg.mg_batches(tmp_path, layer).open_batches())
+            frames = list(mg.mg_batches(paths, layer).open_batches())
         assert len(frames) == opened.call_count == 32
         for state, frame, call in zip(
             states, frames, opened.call_args_list, strict=True
@@ -204,7 +210,6 @@ def test_both_national_layers(tmp_path: Path) -> None:
     [
         "missing",
         "broken",
-        "duplicate",
         "folder",
         "stem",
         "sidecar",
@@ -213,11 +218,8 @@ def test_both_national_layers(tmp_path: Path) -> None:
         "empty",
     ],
 )
-def test_inventory_fails_before_reading(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, problem: str
-) -> None:
-    monkeypatch.setattr(mg, "_STATES", ("01", "02"))
-    write_state(
+def test_inventory_fails_before_reading(tmp_path: Path, problem: str) -> None:
+    first = write_state(
         tmp_path, "01", members(tmp_path, "01", "sip", observations("01", "sip"))
     )
     contents = members(tmp_path, "02", "sip", observations("02", "sip"))
@@ -227,9 +229,6 @@ def test_inventory_fails_before_reading(
             pass
         case "broken":
             (tmp_path / "02_fixture.zip").write_bytes(b"invalid")
-        case "duplicate":
-            write_state(tmp_path, "02", contents)
-            (tmp_path / "02_copy.zip").write_bytes(b"duplicate")
         case _:
             if problem in {"folder", "stem", "sidecar", "mixed", "empty"}:
                 replacement = {
@@ -245,11 +244,12 @@ def test_inventory_fails_before_reading(
             else:
                 contents["02_fixture/02sip.cpg"] = b"unsupported"
             write_state(tmp_path, "02", contents)
+    paths = {"01": first, "02": tmp_path / "02_fixture.zip"}
     with (
         patch.object(pyogrio, "open_arrow") as opened,
         pytest.raises(ValueError, match=r"State 02 sip") as exc,
     ):
-        next(mg.mg_batches(tmp_path, "sip").open_batches())
+        next(mg.mg_batches(paths, "sip").open_batches())
     opened.assert_not_called()
     assert "fixture" not in str(exc.value)
 
@@ -282,9 +282,9 @@ def test_reject_invalid_attributes(
         frame[field] = value
     else:
         frame.loc[0, field] = value
-    write_state(tmp_path, "01", members(tmp_path, "01", layer, frame))
+    path = write_state(tmp_path, "01", members(tmp_path, "01", layer, frame))
     with pytest.raises(ValueError, match=f"State 01 {layer}: .*{reason}"):
-        list(mg.read_mg_state(tmp_path, layer, "01"))
+        list(mg.read_mg_state(path, layer, "01"))
 
 
 @pytest.mark.parametrize(
@@ -302,9 +302,9 @@ def test_bad_dbf_values(
     raw = contents[name]
     start = int.from_bytes(raw[8:10], "little")
     contents[name] = raw[:start] + raw[start:].replace(original, damaged, 1)
-    write_state(tmp_path, "02", contents)
+    path = write_state(tmp_path, "02", contents)
     with pytest.raises(ValueError, match=f"State 02 fm: .*{field}"):
-        list(mg.read_mg_state(tmp_path, "fm", "02"))
+        list(mg.read_mg_state(path, "fm", "02"))
 
 
 @pytest.mark.parametrize("damage", ["deleted", "count"])
@@ -318,8 +318,8 @@ def test_count_checks_after_final_frame(tmp_path: Path, damage: str) -> None:
         dbf[4:8] = (4).to_bytes(4, "little")
         expected, actual = 4, 3
     contents["01_fixture/01fm.dbf"] = bytes(dbf)
-    write_state(tmp_path, "01", contents)
-    batches = mg.read_mg_state(tmp_path, "fm", "01")
+    path = write_state(tmp_path, "01", contents)
+    batches = mg.read_mg_state(path, "fm", "01")
     assert len(next(batches)) == actual
     with pytest.raises(ValueError, match=f"DBF {expected}, SHX 3, read {actual}"):
         next(batches)
@@ -332,9 +332,9 @@ def test_count_checks_after_final_frame(tmp_path: Path, damage: str) -> None:
 def test_reject_missing_or_unverified_crs(tmp_path: Path, projection: str) -> None:
     contents = members(tmp_path, "02", "fm", observations("02", "fm"))
     contents["02_fixture/02fm.prj"] = projection.encode()
-    write_state(tmp_path, "02", contents)
+    path = write_state(tmp_path, "02", contents)
     with pytest.raises(ValueError, match=r"State 02 fm: .*CRS"):
-        list(mg.read_mg_state(tmp_path, "fm", "02"))
+        list(mg.read_mg_state(path, "fm", "02"))
 
 
 @pytest.mark.parametrize(
@@ -353,7 +353,7 @@ def test_validate_before_and_after_transform(
     tmp_path: Path, layer: mg.Layer, geometry: shapely.Geometry | None, step: str
 ) -> None:
     frame = observations("01", layer)
-    write_state(tmp_path, "01", members(tmp_path, "01", layer, frame))
+    path = write_state(tmp_path, "01", members(tmp_path, "01", layer, frame))
     frame["geometry"] = gpd.GeoSeries([geometry] * len(frame), crs=6372)
     owner, result = (
         (gpd.GeoSeries, frame.geometry)
@@ -364,15 +364,15 @@ def test_validate_before_and_after_transform(
         patch.object(owner, step, return_value=result),
         pytest.raises(ValueError, match=r"State 01 .*geometry"),
     ):
-        list(mg.read_mg_state(tmp_path, layer, "01"))
+        list(mg.read_mg_state(path, layer, "01"))
 
 
 def test_cross_batch_duplicate(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(mg, "_BATCH_SIZE", 2)
     frame = observations("01", "fm")
     frame.loc[2, "CVEFT"] = 1
-    write_state(tmp_path, "01", members(tmp_path, "01", "fm", frame))
-    batches = mg.read_mg_state(tmp_path, "fm", "01")
+    path = write_state(tmp_path, "01", members(tmp_path, "01", "fm", frame))
+    batches = mg.read_mg_state(path, "fm", "01")
     assert len(next(batches)) == 2
     with pytest.raises(ValueError, match="State 01 fm: Duplicate"):
         next(batches)
@@ -450,11 +450,13 @@ def test_manager_rollback_and_restart(
     failure: str,
     database: RecordingDatabase,
 ) -> None:
-    monkeypatch.setattr(mg, "_STATES", ("01", "02"))
     monkeypatch.setattr(mg, "_BATCH_SIZE", 2)
+    paths = {}
     for state in ("01", "02"):
         frame = observations(state, layer)
-        write_state(tmp_path, state, members(tmp_path, state, layer, frame))
+        paths[state] = write_state(
+            tmp_path, state, members(tmp_path, state, layer, frame)
+        )
 
     size = len(frame)
     if failure == "reader":
@@ -474,7 +476,7 @@ def test_manager_rollback_and_restart(
     manager = PostgresIOManager(postgres_resource=resource, batch_size=1)
     table = f"mg_2020_{layer}_prepared"
     context = Mock(definition_metadata={"schema": "staging", "table": table})
-    output = mg.mg_batches(tmp_path, layer)
+    output = mg.mg_batches(paths, layer)
     match = {
         "reader": "cvegeo",
         "count": "Row count mismatch",
@@ -534,17 +536,22 @@ def test_model_retry_after_commit(
     tmp_path: Path, layer: mg.Layer, database: RecordingDatabase
 ) -> None:
     states = [f"{i:02d}" for i in range(1, 33)]
+    paths = {}
     for state in states:
         frame = observations(state, layer)
-        write_state(tmp_path, state, members(tmp_path, state, layer, frame))
+        paths[state] = write_state(
+            tmp_path, state, members(tmp_path, state, layer, frame)
+        )
 
     resource = PostgresResource(
         host="invalid", port=0, user="", password="", database=""
     )
     manager = PostgresIOManager(postgres_resource=resource)
-    asset = fm_prepared if layer == "fm" else sip_prepared
+    files = [file for file in load_manifest() if file.reader == "geometry"]
+    assets = build_assets(files, READERS, project_root=tmp_path)
+    asset = next(a for a in assets if a.key.path == ["staging", "mg", "2020", layer])
     context = Mock(definition_metadata=asset.get_asset_spec().metadata)
-    manager.handle_output(context, asset(tmp_path))
+    manager.handle_output(context, asset(paths))
     assert database.events[-1] == "commit"
     assert database.events.count("commit") == 2  # Schema and table.
     database.events.clear()

@@ -10,10 +10,11 @@ import pytest
 
 import dagster as dg
 from census_processing.defs.assets.scince.common import common_2010_2020
-from census_processing.defs.assets.scince.scince_2010 import scince_2010_assets
-from census_processing.defs.assets.scince.scince_2020 import scince_2020_assets
+from census_processing.ingestion.builder import build_assets
+from census_processing.ingestion.scince import READERS
+from census_processing.input_manifest import DEFAULT_MANIFEST, load_manifest
 from census_processing.readers import scince
-from tests.azure_helpers import FakeAzure, input_assets
+from tests.azure_helpers import FakeAzure
 
 IDENTIFIER = "010010001001A"
 FIELDS = (("CVEGEO", "C", 13), ("POB1", "N", 24), ("POB1_R", "N", 24))
@@ -123,9 +124,8 @@ def source_fixture(level: str, theme: str, member: str) -> bytes:
     return dbf_bytes(fields, rows)
 
 
-def write_archive(directory: Path, year: int, level: str) -> None:
-    name = "01_SCINCE_zip.zip" if year == 2010 else "SCINCE2020_DATOS_01.zip"
-    with ZipFile(directory / name, "w") as archive:
+def write_archive(path: Path, year: int, level: str) -> None:
+    with ZipFile(path, "w") as archive:
         if year == 2010:
             for theme, members in scince.scince_members(year, level).items():
                 for member in members:
@@ -137,43 +137,96 @@ def write_archive(directory: Path, year: int, level: str) -> None:
             archive.writestr("SCINCE2020_DATOS_01.exe", b"installer fixture")
 
 
-@pytest.mark.parametrize("year", [2010, 2020])
 def test_levels_share_one_state_collection(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, year: int
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    prefix = f"input/{year}/scince/"
-    template = (
-        "{:02d}_SCINCE_zip.zip" if year == 2010 else "SCINCE2020_DATOS_{:02d}.zip"
-    )
-    names = {template.format(state) for state in range(1, 33)}
-    source = input_assets(tmp_path, f"scince/{year}")[f"input/{year}/scince"]
-    assert source.group_names_by_key[source.key] == f"input/{year}"
-    readers = {2010: scince_2010_assets, 2020: scince_2020_assets}[year]
+    files = [file for file in load_manifest() if file.reader == "scince"]
+    assets = build_assets(files, READERS, project_root=tmp_path)
+    by_key = {asset.key.to_user_string(): asset for asset in assets}
+    assert len(assets) == len(by_key) == 2 * (32 + 1 + len(IDS))
+    assert not (tmp_path / "data").exists()
+    azure = FakeAzure({file.blob: file.blob.encode() for file in files})
     load = Mock(return_value=pd.DataFrame({"cvegeo": ["01"]}))
     monkeypatch.setattr(common_2010_2020, "load_scince", load)
     result = dg.materialize(
-        [source, *readers],
+        assets,
         resources={
-            "azure_blob_storage": FakeAzure(
-                {prefix + name: name.encode() for name in names}
-            ),
+            "azure_blob_storage": azure,
+            "io_manager": dg.mem_io_manager,
             "postgres_manager": dg.mem_io_manager,
         },
     )
-    directory = result.output_for_node(source.op.name)
-    assert directory == tmp_path / "data" / prefix
-    assert {path.name for path in directory.iterdir()} == names
-    assert load.call_count == len(IDS)
-    load.assert_has_calls(
-        [call(directory, year, level) for level in IDS], any_order=True
+    assert sorted(azure.downloads) == sorted(azure.blobs)
+    assert load.call_count == 2 * len(IDS)
+    for year in (2010, 2020):
+        source = by_key[f"collection/scince/{year}"]
+        paths = result.output_for_node(source.op.name)
+        assert list(paths) == [f"{state:02d}" for state in range(1, 33)]
+        assert paths == {
+            file.member: tmp_path / file.destination
+            for file in files
+            if file.edition == str(year)
+        }
+        assert source.asset_deps[source.key] == {
+            by_key[f"input/scince/{year}/{state}"].key for state in paths
+        }
+        for level in IDS:
+            reader = by_key[f"ingest/scince/{year}/{level}"]
+            assert reader.keys_by_input_name == {"paths": source.key}
+            assert (
+                reader.metadata_by_key[reader.key]["table"] == f"scince_{year}_{level}"
+            )
+        load.assert_has_calls(
+            [call(paths, year, level) for level in IDS], any_order=True
+        )
+
+
+def build_scince_assets(manifest: Path) -> list[dg.AssetsDefinition]:
+    files = [file for file in load_manifest(manifest) if file.reader == "scince"]
+    return build_assets(
+        files, READERS, project_root=manifest.parent, manifest_path=manifest
     )
 
 
+@pytest.mark.parametrize(
+    ("old", "new", "expected"),
+    [
+        ('"32",', "", "missing .*32"),
+        ('"32",', '"33",', "unexpected .*33"),
+        ('"32",', '"00",', "unexpected .*00"),
+        ('"32",', '"31",', "duplicate member '31'"),
+        ("scince.editions.2010", "scince.editions.2030", "scince/2030.*2010 or 2020"),
+    ],
+)
+def test_invalid_scince_manifest(
+    tmp_path: Path, old: str, new: str, expected: str
+) -> None:
+    manifest = tmp_path / "inputs.toml"
+    manifest.write_text(DEFAULT_MANIFEST.read_text().replace(old, new, 1))
+    with pytest.raises(ValueError, match=expected):
+        build_scince_assets(manifest)
+
+
+def test_revalidate_persisted_paths_before_reading(tmp_path: Path) -> None:
+    files = [
+        file
+        for file in load_manifest()
+        if file.reader == "scince" and file.edition == "2020"
+    ]
+    assets = build_assets(files, READERS, project_root=tmp_path)
+    reader = next(asset for asset in assets if asset.key.path[0] == "ingest")
+    paths = {f"{state:02d}": tmp_path / f"{state}.zip" for state in range(1, 32)}
+    paths["00"] = tmp_path / "extra.zip"
+    with pytest.raises(ValueError, match=r"missing .*32.*unexpected .*00"):
+        reader(paths)
+
+
 def test_missing_scince_theme_fails(tmp_path: Path) -> None:
-    with ZipFile(tmp_path / "01_SCINCE_zip.zip", "w") as archive:
+    path = tmp_path / "state.zip"
+    with ZipFile(path, "w") as archive:
         archive.writestr("01/estatal.dbf", dbf_bytes())
     with pytest.raises(KeyError, match="desarrollo_social"):
-        scince.load_scince(tmp_path, 2010, "ent")
+        scince.load_scince({"01": path}, 2010, "ent")
 
 
 @pytest.mark.parametrize("year", [2010, 2020])
@@ -181,7 +234,9 @@ def test_missing_scince_theme_fails(tmp_path: Path) -> None:
 def test_archive_combines_all_published_rows_with_provenance(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, year: int, level: str
 ) -> None:
-    write_archive(tmp_path, year, level)
+    archive = tmp_path / "renamed outer file.zip"
+    write_archive(archive, year, level)
+    (tmp_path / "stale.zip").write_bytes(b"undeclared archive")
     extraction_roots = []
 
     def extract(args: list[str], *, check: bool, stdout: int) -> None:
@@ -200,7 +255,7 @@ def test_archive_combines_all_published_rows_with_provenance(
 
     extractor = Mock(side_effect=extract)
     monkeypatch.setattr(scince.subprocess, "run", extractor)
-    frame = scince.read_scince_archive(tmp_path, year, "01", level).set_index("cvegeo")
+    frame = scince.load_scince({"01": archive}, year, level).set_index("cvegeo")
     expected = set(IDS[level]) | ({"010010003"} if level == "loc" else set())
     assert set(frame.index) == expected
     assert frame.loc[IDS[level][0], "pob1"] == "42"
@@ -224,7 +279,7 @@ def test_archive_combines_all_published_rows_with_provenance(
     prefix = "01/" if year == 2010 else "app/01_Aguascalientes/"
     member = scince.scince_members(year, level)["pob"][0]
     assert frame.loc[IDS[level][0], "_source_member_pob"] == prefix + member.upper()
-    assert frame["_source_file"].eq(frame["_source_file"].iloc[0]).all()
+    assert frame["_source_file"].eq(archive.name).all()
     assert all(
         isinstance(dtype, pd.StringDtype) and dtype.storage == "pyarrow"
         for dtype in frame.dtypes
@@ -282,14 +337,15 @@ def test_empty_themes_preserve_schema() -> None:
 def test_installer_failure_propagates(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    write_archive(tmp_path, 2020, "ageb")
+    path = tmp_path / "installer.zip"
+    write_archive(path, 2020, "ageb")
     monkeypatch.setattr(
         scince.subprocess,
         "run",
         Mock(side_effect=subprocess.CalledProcessError(1, "innoextract")),
     )
     with pytest.raises(subprocess.CalledProcessError):
-        scince.read_scince_archive(tmp_path, 2020, "01", "ageb")
+        scince.read_scince_archive(path, 2020, "01", "ageb")
 
 
 def test_load_combines_states_without_changing_values(
@@ -297,14 +353,15 @@ def test_load_combines_states_without_changing_values(
 ) -> None:
     calls = []
 
-    def read(directory: Path, year: int, state: str, level: str) -> pd.DataFrame:
-        calls.append((directory, year, state, level))
+    def read(path: Path, year: int, state: str, level: str) -> pd.DataFrame:
+        calls.append((path, year, state, level))
         return pd.DataFrame(
             {"cvegeo": [state], "pob1": ["0042"]}, dtype=scince.STRING_DTYPE
         )
 
     monkeypatch.setattr(scince, "read_scince_archive", read)
-    result = scince.load_scince(tmp_path, 2020, "ent")
-    assert result["cvegeo"].tolist() == [f"{i:02d}" for i in range(1, 33)]
+    paths = {f"{i:02d}": tmp_path / f"archive {i}.zip" for i in range(32, 0, -1)}
+    result = scince.load_scince(paths, 2020, "ent")
+    assert result["cvegeo"].tolist() == list(paths)
     assert result["pob1"].tolist() == ["0042"] * 32
-    assert calls == [(tmp_path, 2020, f"{i:02d}", "ent") for i in range(1, 33)]
+    assert calls == [(path, 2020, state, "ent") for state, path in paths.items()]

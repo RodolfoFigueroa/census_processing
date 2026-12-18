@@ -18,7 +18,7 @@ def make_polygon_solid(
 
 @dg.asset(
     key=["staging", "metropoli", "2020"],
-    ins={"metropoli_zip": dg.AssetIn(key=["input", "metropoli_2020"])},
+    ins={"metropoli_zip": dg.AssetIn(key=["input", "metropoli", "2020"])},
     io_manager_key="postgres_manager",
     metadata={"schema": "staging", "table": "metropoli_2020_prepared"},
     group_name="staging/metropoli",
@@ -54,17 +54,3 @@ def merge_metropoli_by_cve_met(df: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
         .pipe(lambda df: gpd.GeoDataFrame(df, geometry="geometry", crs=crs))
         .to_crs("EPSG:6372")
     )
-
-
-# @dg.graph_asset(
-#     key=["staging", "metropoli", "2020"],
-#     ins={
-#         "metropolis_2020_input": dg.AssetIn(
-#             key=["input", "metropolis_2020"], dagster_type=dg.Nothing
-#         )
-#     },
-#     group_name="staging/metropoli",
-#     metadata={"table": "metropoli_2020_prepared", "schema": "staging"},
-# )
-# def metropoli(metropolis_2020_input: None) -> gpd.GeoDataFrame:
-#     return merge_metropoli_by_cve_met(load_metropoli_df(metropolis_2020_input))

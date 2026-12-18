@@ -1,0 +1,273 @@
+[storage]
+container = "census-processing"
+blob_root = "input"
+local_root = "data/input"
+
+[member_sets]
+states = [
+    "01", "02", "03", "04", "05", "06", "07", "08",
+    "09", "10", "11", "12", "13", "14", "15", "16",
+    "17", "18", "19", "20", "21", "22", "23", "24",
+    "25", "26", "27", "28", "29", "30", "31", "32",
+]
+denue_sectors = [
+    "11", "21", "22", "23", "31-33",
+    "43", "46111", "46112-46311", "46321-46531", "46591-46911",
+    "48-49", "51", "52", "53", "54",
+    "55", "56", "61", "62", "71",
+    "72_1", "72_2", "81_1", "81_2", "93",
+]
+metropolitan_areas = [
+    "01.1.01", "02.1.01", "02.2.02", "02.2.03", "03.2.01", "03.2.02",
+    "04.2.01", "05.1.01", "05.1.02", "05.1.03", "05.1.04", "06.1.01",
+    "07.1.01", "07.1.02", "08.1.01", "08.1.02", "08.2.03", "09.1.01",
+    "10.2.01", "11.1.01", "11.1.02", "11.2.03", "11.2.04", "12.1.01",
+    "12.2.02", "13.1.01", "13.1.02", "14.1.01", "14.1.02", "15.1.01",
+    "16.1.01", "16.1.02", "16.1.03", "16.2.04", "17.1.01", "17.1.02",
+    "18.1.01", "19.1.01", "20.1.01", "21.1.01", "21.1.02", "21.1.03",
+    "22.1.01", "23.1.01", "23.2.02", "24.1.01", "25.2.01", "25.2.02",
+    "25.2.03", "26.1.01", "26.2.02", "26.2.03", "26.2.04", "27.1.01",
+    "28.1.01", "28.1.02", "28.2.03", "28.2.04", "28.2.05", "29.1.01",
+    "30.1.01", "30.1.02", "30.1.03", "30.1.04", "30.1.05", "30.1.06",
+    "30.1.07", "31.1.01", "32.1.01",
+]
+
+[datasets.conapo]
+provider = "CONAPO"
+source_url = "unknown"
+reader = "conapo"
+file = "00_Republica_mexicana.zip"
+
+[datasets.historical_centroids]
+provider = "unknown"
+source_url = "unknown"
+reader = "historical_centroids"
+directory = "centroids/historical"
+members = "metropolitan_areas"
+filename = "{member}.gpkg"
+
+[datasets.mesh]
+provider = "INEGI"
+source_url = "https://www.inegi.org.mx/infraestructura/malla/#descargas"
+reader = "mesh"
+file = "889463868842_gpk.zip"
+
+[datasets.metropoli.editions.2020]
+provider = "CONAPO"
+source_url = "https://datos.gob.mx/dataset/metropolis_mexico_2020/resource/4d6f570f-f2fc-45e5-af32-08f42a46265b"
+reader = "metropoli"
+file = "metropolis_2020.zip"
+
+[datasets.enigh]
+provider = "INEGI"
+
+[datasets.enigh.editions.2018]
+source_url = "https://www.inegi.org.mx/programas/enigh/nc/2018/"
+file = "enigh/conjunto_de_datos_enigh_2018_ns_csv.zip"
+
+[datasets.enigh.editions.2020]
+source_url = "https://www.inegi.org.mx/programas/enigh/nc/2020/"
+reader = "enigh"
+file = "enigh/conjunto_de_datos_enigh_ns_2020_csv.zip"
+
+[datasets.enigh.editions.2022]
+source_url = "https://www.inegi.org.mx/programas/enigh/nc/2022/"
+file = "enigh/conjunto_de_datos_enigh_ns_2022_csv.zip"
+
+[datasets.census]
+provider = "INEGI"
+
+[datasets.census.editions.1990]
+source_url = "https://www.inegi.org.mx/programas/ccpv/1990/#microdatos"
+source_artifact = "00_nacional_1990_iter_txt.zip"
+reader = "census_1990"
+file = "1990/ITER_NALTXT90.txt"
+
+[datasets.census.editions.2000]
+active = false
+source_url = "https://www.inegi.org.mx/programas/ccpv/2000/#datos_abiertos"
+source_artifact = "cgpv2000_iter_00_csv.zip"
+
+[datasets.census.editions.2010]
+source_url = "https://www.inegi.org.mx/programas/ccpv/2010/#datos_abiertos"
+reader = "census"
+directory = "2010/census"
+members = "states"
+filename = "resageburb_{member}_2010_csv.zip"
+
+[datasets.census.editions.2020]
+source_url = "https://www.inegi.org.mx/programas/ccpv/2020/#datos_abiertos"
+reader = "census"
+directory = "2020/census"
+members = "states"
+filename = "ageb_mza_urbana_{member}_cpv2020_csv.zip"
+
+[datasets.scince]
+provider = "INEGI"
+reader = "scince"
+
+[datasets.scince.editions.1990]
+source_url = "unknown"
+reader = "historical_scince"
+file = "1990/SCINCE1990.rar"
+
+[datasets.scince.editions.2000]
+source_url = "unknown"
+reader = "historical_scince"
+file = "2000/censo2000_scince.zip"
+
+[datasets.scince.editions.2010]
+source_url = "https://en.www.inegi.org.mx/app/descarga/?ti=13&ag=00"
+directory = "2010/scince"
+members = "states"
+filename = "{member}_SCINCE_zip.zip"
+
+[datasets.scince.editions.2020]
+source_url = "https://gaia.inegi.org.mx/scince2020/"
+directory = "2020/scince"
+members = "states"
+filename = "SCINCE2020_DATOS_{member}.zip"
+
+[datasets.geometry_ageb.editions.1990]
+provider = "unknown"
+source_url = "unknown"
+reader = "historical_geometry"
+file = "1990/AGEBs 90_TecMonty_aj.zip"
+
+[datasets.geometry_mun.editions.1990]
+provider = "unknown"
+source_url = "unknown"
+reader = "historical_geometry"
+file = "1990/muni_1990gw.zip"
+
+[datasets.geometry]
+provider = "INEGI"
+
+[datasets.geometry.editions.2000]
+source_url = "https://www.inegi.org.mx/app/biblioteca/ficha.html?upc=702825292843"
+reader = "historical_geometry"
+file = "2000/702825292843_s.zip"
+
+[datasets.geometry.editions.2010]
+source_url = "https://www.inegi.org.mx/app/biblioteca/ficha.html?upc=702825292812"
+reader = "historical_geometry"
+file = "2010/702825292812_s.zip"
+
+[datasets.geometry.editions.2020]
+source_url = "https://www.inegi.org.mx/app/biblioteca/ficha.html?upc=889463807469"
+reader = "geometry"
+directory = "2020/geom"
+
+[datasets.geometry.editions.2020.files]
+01 = "01_aguascalientes.zip"
+02 = "02_bajacalifornia.zip"
+03 = "03_bajacaliforniasur.zip"
+04 = "04_campeche.zip"
+05 = "05_coahuiladezaragoza.zip"
+06 = "06_colima.zip"
+07 = "07_chiapas.zip"
+08 = "08_chihuahua.zip"
+09 = "09_ciudaddemexico.zip"
+10 = "10_durango.zip"
+11 = "11_guanajuato.zip"
+12 = "12_guerrero.zip"
+13 = "13_hidalgo.zip"
+14 = "14_jalisco.zip"
+15 = "15_mexico.zip"
+16 = "16_michoacandeocampo.zip"
+17 = "17_morelos.zip"
+18 = "18_nayarit.zip"
+19 = "19_nuevoleon.zip"
+20 = "20_oaxaca.zip"
+21 = "21_puebla.zip"
+22 = "22_queretaro.zip"
+23 = "23_quintanaroo.zip"
+24 = "24_sanluispotosi.zip"
+25 = "25_sinaloa.zip"
+26 = "26_sonora.zip"
+27 = "27_tabasco.zip"
+28 = "28_tamaulipas.zip"
+29 = "29_tlaxcala.zip"
+30 = "30_veracruzignaciodelallave.zip"
+31 = "31_yucatan.zip"
+32 = "32_zacatecas.zip"
+
+[datasets.denue]
+provider = "INEGI"
+source_url = "https://www.inegi.org.mx/app/descarga/default.html"
+reader = "denue"
+
+[datasets.denue.editions.2020_11]
+directory = "denue/2020_11"
+members = "denue_sectors"
+filename = "denue_00_{member}_1120_shp.zip"
+
+[datasets.denue.editions.2021_11]
+directory = "denue/2021_11"
+members = "denue_sectors"
+filename = "denue_00_{member}_1121_shp.zip"
+
+[datasets.denue.editions.2022_11]
+directory = "denue/2022_11"
+members = "denue_sectors"
+filename = "denue_00_{member}_1122_shp.zip"
+
+[datasets.denue.editions.2023_11]
+directory = "denue/2023_11"
+members = "denue_sectors"
+filename = "denue_00_{member}_1123_shp.zip"
+
+[datasets.denue.editions.2024_11]
+directory = "denue/2024_11"
+members = "denue_sectors"
+filename = "denue_00_{member}_1124_shp.zip"
+
+[datasets.denue.editions.2025_05]
+directory = "denue/2025_05"
+members = "denue_sectors"
+filename = "denue_00_{member}_shp.zip"
+
+[datasets.sep_centros_trabajo]
+provider = "SEP"
+reader = "sep_centros_trabajo"
+
+[datasets.sep_centros_trabajo.editions.2024]
+source_url = "https://www.datos.gob.mx/dataset/catalogo_centros_trabajo_sep/resource/256dce4e-92b9-4bca-bf54-8f859de35ee2/view/f3e625a7-cce4-4d03-97c3-d0cfd89b3fba"
+file = "sep/Catalogo_SIC_2024.csv"
+
+[datasets.sep_centros_trabajo.editions.2025]
+source_url = "https://www.datos.gob.mx/dataset/catalogo_centros_trabajo_sep/resource/3457e135-e83c-43d3-b721-f7fb93c5280c"
+file = "sep/CNCT_DA_2025_13112025.csv"
+
+[datasets.sep_formato_911]
+provider = "SEP"
+reader = "sep_formato_911"
+
+[datasets.sep_formato_911.editions.2024_2025]
+source_url = "https://api.siged.sep.gob.mx/CoreServices/servicios/archivo/buscarArchivos/grupo=DATABI911&id=422"
+file = "sep/EB inicio de cursos 2024-2025 CSV.zip"
+
+[datasets.sep_formato_911.editions.2025_2026]
+source_url = "https://api.siged.sep.gob.mx/CoreServices/servicios/archivo/buscarArchivos/grupo=DATABI911&id=442"
+file = "sep/EB inicio de cursos 2025-2026 CSV.zip"
+
+[datasets.imip]
+provider = "IMIP"
+reader = "imip"
+directory = "imip"
+
+[datasets.imip.files]
+preescolar = "Preescolares.zip"
+primaria = "Primarias.zip"
+secundaria = "Secundarias.zip"
+
+[datasets.imip.source_urls]
+preescolar = "https://sigimip.org.mx/download/imip/descargas/Preescolares.zip"
+primaria = "https://sigimip.org.mx/download/imip/descargas/Primarias.zip"
+secundaria = "https://sigimip.org.mx/download/imip/descargas/Secundarias.zip"
+
+[datasets.ine.editions.2024]
+active = false
+provider = "INE"
+source_url = "https://ine.mx/transparencia/datos-abiertos/#/archivo/bases-de-datos-de-los-resultados-electorales-federales-del-proceso-electoral-federal-2023-2024"
+source_artifact = "PRESIDENCIA_2024.zip"

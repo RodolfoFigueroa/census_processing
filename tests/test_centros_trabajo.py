@@ -4,15 +4,12 @@ from pathlib import Path
 import geopandas as gpd
 import pandas as pd
 import pytest
-import yaml
 
-import dagster as dg
 from census_processing.defs.assets.education.centros_trabajo import (
     sep_centros_trabajo_prepared,
 )
 from census_processing.readers.centros_trabajo import read_catalogue
 from tests.centros_trabajo_helpers import FIELDS, HEADERS, RAW_FIELDS, write_catalogue
-from tests.sql_helpers import DBT
 
 
 def test_staging_preserves_cct_and_physical_location(tmp_path: Path) -> None:
@@ -178,20 +175,3 @@ def test_invalid_pairs_remain_in_place(tmp_path: Path) -> None:
     frame = read_catalogue(write_catalogue(tmp_path, 2025, rows), 2025)
     assert frame[["cv_cct", "longitud", "latitud"]].to_dict("records") == rows
     assert frame.geometry.notna().tolist() == [p == ("-99", "19") for p in pairs]
-
-
-def test_catalogue_dependencies_and_source() -> None:
-    asset = sep_centros_trabajo_prepared
-    assert asset.key == dg.AssetKey(["staging", "education", "centros_trabajo"])
-    assert asset.keys_by_input_name == {
-        f"catalogue_{year}": dg.AssetKey(["input", "sep", "catalogue", year])
-        for year in ("2024", "2025")
-    }
-    assert asset.get_io_manager_key_for_asset_key(asset.key) == "postgres_manager"
-    metadata = asset.metadata_by_key[asset.key]
-    assert metadata["table"] == "sep_centros_trabajo_prepared"
-    sources = yaml.safe_load((DBT / "models/sources.yml").read_text())["sources"]
-    source = next(s for s in sources if s["name"] == "census_staging")
-    assert source["schema"] == metadata["schema"] == "staging"
-    table = next(t for t in source["tables"] if t["name"] == metadata["table"])
-    assert dg.AssetKey(table["config"]["meta"]["dagster"]["asset_key"]) == asset.key

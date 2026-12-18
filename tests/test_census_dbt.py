@@ -1,47 +1,89 @@
 from pathlib import Path
+from typing import get_args
 
 import pytest
 import yaml
 
 import dagster as dg
-from census_processing.defs.assets.census.census_2010_2020 import (
-    census_2010,
-    census_2020,
-)
-from census_processing.defs.assets.scince.scince_2010 import scince_2010_assets
-from census_processing.defs.assets.scince.scince_2020 import scince_2020_assets
+from census_processing.ingestion.builder import build_assets
+from census_processing.ingestion.census import READERS as CENSUS_READERS
+from census_processing.ingestion.scince import READERS as SCINCE_READERS
+from census_processing.input_manifest import load_manifest
 from tests.sql_helpers import DBT, render_sql, sqlite_database
 
 
 @pytest.mark.parametrize("year", [2010, 2020])
-def test_models_render_and_ingestion_dependencies_match_sources(year: int) -> None:
+@pytest.mark.parametrize(
+    ("level", "width"),
+    [("ent", 2), ("mun", 5), ("loc", 9), ("ageb", 13), ("mza", 16)],
+)
+def test_census_geographic_constraints(year: int, level: str, width: int) -> None:
+    path = DBT / "models" / "census" / str(year) / f"census_{year}.yml"
+    models = {
+        model["name"]: model for model in yaml.safe_load(path.read_text())["models"]
+    }
+    constraints = models[f"census_{year}_{level}"]["constraints"]
+    assert {"type": "primary_key", "columns": ["cvegeo"]} in constraints
+    assert {
+        "type": "foreign_key",
+        "columns": ["cvegeo"],
+        "to": f'ref("geo_unit_{year}_{level}")',
+        "to_columns": ["cvegeo"],
+    } in constraints
+    assert {
+        "type": "check",
+        "expression": f"char_length(cvegeo) = {width}",
+    } in constraints
+
+
+@pytest.mark.parametrize("year", [2010, 2020])
+def test_models_render_and_ingestion_dependencies_match_sources(
+    year: int, tmp_path: Path
+) -> None:
     for family in ("census", "scince", "geo_unit"):
         models = list((DBT / "models" / family / str(year)).rglob("*.sql"))
         assert models, (family, year)
         for path in models:
             assert render_sql(path.read_text()), path
 
-    assets = {
-        "census": [{2010: census_2010, 2020: census_2020}[year]],
-        "scince": {2010: scince_2010_assets, 2020: scince_2020_assets}[year],
-    }
-    for family, definitions in assets.items():
+    manifest = load_manifest()
+    for family, readers in (("census", CENSUS_READERS), ("scince", SCINCE_READERS)):
+        files = [
+            file
+            for file in manifest
+            if file.reader == family and file.edition == str(year)
+        ]
+        definitions = [
+            asset
+            for asset in build_assets(files, readers, project_root=tmp_path)
+            if asset.key.path[0] == "ingest"
+        ]
         source = yaml.safe_load((DBT / "models" / family / "sources.yml").read_text())[
             "sources"
         ][0]
-        tables = {table["name"]: table for table in source["tables"]}
-        input_name = "demography" if family == "census" else "scince"
+        tables = {
+            table["name"]: table
+            for table in source["tables"]
+            if table["name"].startswith(f"{family}_{year}")
+        }
+        assert tables
+        assert {
+            asset.metadata_by_key[asset.key]["table"] for asset in definitions
+        } == tables.keys()
         for asset in definitions:
             key = asset.key
             metadata = asset.metadata_by_key[key]
             table = tables[metadata["table"]]
             assert source["schema"] == metadata["schema"]
-            assert dg.AssetKey(table["config"]["meta"]["dagster"]["asset_key"]) == key
-            upstream = dg.AssetKey(["input", str(year), input_name])
+            dagster = table["config"]["meta"]["dagster"]
+            assert dg.AssetKey(dagster["asset_key"]) == key
+            assert dagster["group"] == asset.group_names_by_key[key]
+            upstream = dg.AssetKey(["collection", family, str(year)])
+            assert get_args(
+                asset.op.input_def_named("paths").dagster_type.typing_type
+            ) == (str, Path)
             assert asset.asset_deps[key] == {upstream}
-            argument = f"{family}_dir"
-            assert asset.keys_by_input_name == {argument: upstream}
-            assert asset.op.input_def_named(argument).dagster_type.typing_type is Path
+            assert asset.keys_by_input_name == {"paths": upstream}
 
 
 @pytest.mark.parametrize("source", ["census", "scince"])

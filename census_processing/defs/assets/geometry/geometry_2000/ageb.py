@@ -10,10 +10,10 @@ import dagster as dg
 
 @dg.asset(
     key=["staging", "geometry", "2000", "ageb"],
-    ins={"geometry_zip": dg.AssetIn(key=["input", "2000", "geometry", "ageb"])},
+    ins={"geometry_zip": dg.AssetIn(key=["input", "geometry", "2000"])},
     io_manager_key="postgres_manager",
     metadata={"schema": "staging", "table": "geometry_2000_ageb_prepared"},
-    group_name="staging/2000/geometry",
+    group_name="staging/geometry/2000",
 )
 def geometry_2000_ageb(geometry_zip: Path) -> gpd.GeoDataFrame:
     with (

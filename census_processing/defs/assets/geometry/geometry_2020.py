@@ -1,69 +1,41 @@
-import tempfile
-import zipfile
 from pathlib import Path
-from typing import Literal
 
 import geopandas as gpd
 import pandas as pd
 
 import dagster as dg
+from census_processing.ingestion.builder import InputGroup
 
-SUFFIX_MAP = {
-    "ent": ["ent"],
-    "mun": ["mun"],
-    "loc": ["l"],
-    "ageb": ["a"],
-    "mza": ["m"],
-}
+SUFFIX_MAP = {"ent": "ent", "mun": "mun", "loc": "l", "ageb": "a", "mza": "m"}
 
 
-def geometry_2020_factory(
-    level: Literal["ent", "mun", "loc", "ageb", "mza"],
-) -> dg.AssetsDefinition:
+def geometry_2020_assets(group: InputGroup) -> list[dg.AssetsDefinition]:
+    return [_level_asset(group, level, suffix) for level, suffix in SUFFIX_MAP.items()]
+
+
+def _level_asset(group: InputGroup, level: str, suffix: str) -> dg.AssetsDefinition:
     @dg.asset(
-        key=["staging", "2020", "geometry", f"{level}"],
-        ins={"geometry_dir": dg.AssetIn(key=["input", "2020", "geometry"])},
+        key=["staging", "geometry", "2020", level],
+        ins={"paths": dg.AssetIn(key=group.key)},
         io_manager_key="postgres_manager",
         metadata={"schema": "staging", "table": f"geometry_2020_{level}_prepared"},
-        group_name="staging/2020/geometry",
+        group_name="staging/geometry/2020",
     )
-    def _asset(geometry_dir: Path) -> gpd.GeoDataFrame:
-        df_geoms_list: list[gpd.GeoDataFrame] = []
-        for i in range(1, 33):
-            pattern = f"{i:02d}_*.zip"
-            compressed_path = next(geometry_dir.glob(pattern), None)
-            if compressed_path is None:
-                msg = f"Missing state archive: {geometry_dir / pattern}"
-                raise FileNotFoundError(msg)
-
-            with (
-                tempfile.TemporaryDirectory() as tmpdir,
-                zipfile.ZipFile(compressed_path) as zf,
-            ):
-                zf.extractall(tmpdir)
-                extracted_path = Path(tmpdir) / compressed_path.stem
-
-                for suffix in SUFFIX_MAP[level]:
-                    df_read = gpd.read_file(extracted_path / f"{i:02d}{suffix}.shp")
-                    if level == "mza":
-                        df_read = df_read.query("AMBITO == 'Urbana'")
-                    df_geoms_list.append(df_read)
-
-        crs = df_geoms_list[0].crs
-        if crs is None:
-            err = "CRS is None for geometry of state 0"
-            raise ValueError(err)
+    def _asset(paths: dict[str, Path]) -> gpd.GeoDataFrame:
+        frames: list[gpd.GeoDataFrame] = []
+        for state, path in group.ordered_paths(paths).items():
+            frame = gpd.read_file(f"/vsizip/{path}/{path.stem}/{state}{suffix}.shp")
+            if frame.crs is None:
+                msg = f"Missing CRS for state {state} level {level}"
+                raise ValueError(msg)
+            if level == "mza":
+                frame = frame.query("AMBITO == 'Urbana'")
+            frames.append(frame[["CVEGEO", "geometry"]])
 
         return (
-            pd.concat(df_geoms_list, ignore_index=True)[["CVEGEO", "geometry"]]
+            pd.concat(frames, ignore_index=True)
             .rename(columns={"CVEGEO": "cvegeo"})
-            .pipe(lambda df: gpd.GeoDataFrame(df, geometry="geometry", crs=crs))
             .to_crs("EPSG:6372")
         )
 
     return _asset
-
-
-geometry_2020_assets = [
-    geometry_2020_factory(level) for level in ("ent", "mun", "loc", "ageb", "mza")
-]

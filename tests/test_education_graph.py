@@ -11,6 +11,8 @@ from dagster_dbt import DbtProjectComponent
 import dagster as dg
 from census_processing import definitions as project
 from census_processing.defs.assets.income.income import income
+from census_processing.ingestion.builder import input_key
+from census_processing.input_manifest import load_manifest
 
 
 def _load_offline(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dg.Definitions:
@@ -26,6 +28,7 @@ def _load_offline(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dg.Definit
     monkeypatch.setattr(
         project, "__file__", str(tmp_path / "census_processing/definitions.py")
     )
+    monkeypatch.delenv("INPUT_BACKEND", raising=False)
     monkeypatch.setenv("AZURE_STORAGE_ACCOUNT_URL", "https://offline.invalid")
     monkeypatch.setenv("DBT_SEND_ANONYMOUS_USAGE_STATS", "false")
     for name in ("HOST", "CENSUS_DB", "CENSUS_USER", "CENSUS_PASSWORD"):
@@ -37,7 +40,8 @@ def _load_offline(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dg.Definit
         component: DbtProjectComponent, context: dg.ComponentLoadContext
     ) -> dg.Definitions:
         state = tmp_path / "state"
-        component.write_state_to_path(state)
+        if not state.exists():
+            component.write_state_to_path(state)
         return component.build_defs_from_state(context, state)
 
     monkeypatch.setattr(DbtProjectComponent, "build_defs", fresh_graph)
@@ -50,20 +54,91 @@ def _load_offline(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dg.Definit
     ):
         definitions = project.defs()
         dg.Definitions.validate_loadable(definitions)
-    assert not (tmp_path / "data/input").exists()
+        assert "azure_blob_storage" in (definitions.resources or {})
+        monkeypatch.setenv("INPUT_BACKEND", "local")
+        monkeypatch.delenv("AZURE_STORAGE_ACCOUNT_URL")
+        local = project.defs()
+        dg.Definitions.validate_loadable(local)
+        assert "azure_blob_storage" not in (local.resources or {})
+        assert _edges(local) == _edges(definitions)
+        assert not (tmp_path / "data/input").exists()
+        files = load_manifest(tmp_path / "config/inputs.toml")
+        for item in files:
+            path = tmp_path / item.destination
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.touch()
+        (tmp_path / "data/input/extra.zip").touch()
+        monkeypatch.setenv("INPUT_BACKEND", "azure")
+        monkeypatch.setenv("AZURE_STORAGE_ACCOUNT_URL", "https://offline.invalid")
+        populated = project.defs()
+        dg.Definitions.validate_loadable(populated)
+        assert _edges(definitions) == _edges(populated)
+
+        manifest = tmp_path / "config/inputs.toml"
+        manifest.write_text(
+            manifest.read_text().replace(
+                "[datasets.denue.editions.2025_05]",
+                "[datasets.denue.editions.2025_05]\nactive = false",
+            )
+        )
+        with pytest.raises(ValueError, match=r"inputs.toml: .*staging/denue/2025_05"):
+            project.defs()
     return definitions
 
 
+def test_invalid_input_backend(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("INPUT_BACKEND", "locla")
+    with pytest.raises(ValueError, match=r"INPUT_BACKEND.*azure.*local"):
+        project.defs()
+
+
+def _edges(definitions: dg.Definitions) -> dict[str, set[str]]:
+    return {
+        spec.key.to_user_string(): {dep.asset_key.to_user_string() for dep in spec.deps}
+        for spec in definitions.resolve_all_asset_specs()
+    }
+
+
+def _check_inventory(definitions: dg.Definitions, graph: dict[str, set[str]]) -> None:
+    specs = definitions.resolve_all_asset_specs()
+    azure = [spec for spec in specs if spec.key.path[0] == "input"]
+    files = load_manifest()
+    assert {spec.key for spec in azure} == {input_key(item) for item in files}
+    for spec in azure:
+        assert spec.kinds == {"azure"}
+        assert definitions.resolve_assets_def(spec.key).is_materializable
+    assert set(TopologicalSorter(graph).static_order()) == graph.keys()
+    collections: dict[str, set[str]] = {}
+    for item in files:
+        if item.member is not None:
+            key = input_key(item)
+            group = "/".join(["collection", *key.path[1:-1]])
+            collections.setdefault(group, set()).add(key.to_user_string())
+    assert {
+        k: v for k, v in graph.items() if k.startswith("collection/")
+    } == collections
+
+    for spec in specs:
+        if spec.key.path[0] in {"ingest", "staging"}:
+            assert not spec.key.path[1].isdigit(), spec.key
+    for year in ("2010", "2020"):
+        assert graph[f"staging/census/{year}"] == {f"ingest/census/{year}"}
+        for level in ("ent", "mun", "loc", "ageb", "mza"):
+            key = f"scince/{year}/{level}"
+            assert graph[f"staging/{key}"] == {f"ingest/{key}"}
+            assert f"staging/{key}" in graph[key]
+
+
 def _check_mg_branch(definitions: dg.Definitions, layer: str) -> None:
-    prepared = dg.AssetKey(["staging", "2020", "mg", layer])
+    prepared = dg.AssetKey(["staging", "mg", "2020", layer])
     published = dg.AssetKey(["mg", "2020", layer])
     staging = definitions.resolve_assets_def(prepared)
     assert staging.get_io_manager_key_for_asset_key(prepared) == "postgres_manager"
     assert staging.keys_by_input_name == {
-        "geometry_dir": dg.AssetKey(["input", "2020", "geometry"])
+        "paths": dg.AssetKey(["collection", "geometry", "2020"])
     }
     spec = staging.get_asset_spec(prepared)
-    assert spec.group_name == "staging/2020/mg"
+    assert spec.group_name == "staging/mg/2020"
     assert spec.metadata["schema"] == "staging"
     assert spec.metadata["table"] == f"mg_2020_{layer}_prepared"
     model = definitions.resolve_assets_def(published)
@@ -81,17 +156,8 @@ def test_education_income_and_mg_graph(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     definitions = _load_offline(tmp_path, monkeypatch)
-    specs = definitions.resolve_all_asset_specs()
-    azure = [spec for spec in specs if spec.key.path[0] == "input"]
-    assert len(azure) == 32
-    for spec in azure:
-        assert spec.kinds == {"azure"}
-        assert definitions.resolve_assets_def(spec.key).is_materializable
-    graph = {
-        spec.key.to_user_string(): {dep.asset_key.to_user_string() for dep in spec.deps}
-        for spec in specs
-    }
-    assert len(list(TopologicalSorter(graph).static_order())) == len(graph) == 169
+    graph = _edges(definitions)
+    _check_inventory(definitions, graph)
     _check_mg_branch(definitions, "fm")
     _check_mg_branch(definitions, "sip")
     models = json.loads((tmp_path / "dbt/target/manifest.json").read_text())["nodes"]
@@ -108,7 +174,7 @@ def test_education_income_and_mg_graph(
         {"columns": ["cvegeo"], "type": "btree"},
     ]
     producer = definitions.resolve_assets_def(
-        dg.AssetKey(["staging", "2020", "income"])
+        dg.AssetKey(["staging", "income", "2020"])
     )
     assert producer.node_def is income.node_def
     assert "income" not in graph
@@ -119,8 +185,8 @@ def test_education_income_and_mg_graph(
         deps & {"input/enigh/2018", "input/enigh/2022"} for deps in graph.values()
     )
     assert (
-        graph["staging/2020/income"]
-        == graph["H"]
+        graph["staging/income/2020"]
+        == graph["staging/segregation/2020"]
         == {
             "input/enigh/2020",
             "census/2020/ageb",
@@ -130,17 +196,18 @@ def test_education_income_and_mg_graph(
             "metropoli/2020",
         }
     )
-    assert graph["income/2020"] == {"staging/2020/income", "census/2020/ageb"}
+    assert graph["income/2020"] == {"staging/income/2020", "census/2020/ageb"}
     selection = dg.AssetSelection.assets(dg.AssetKey(["income", "2020"])).upstream()
     dag = definitions.resolve_asset_graph()
     dg.define_asset_job("income_2020", selection=selection).resolve(dag)
     assert {key.to_user_string() for key in selection.resolve(dag)} & (
-        enigh | {"H", "staging/2020/income"}
-    ) == {"input/enigh/2020", "staging/2020/income"}
+        enigh | {"staging/segregation/2020", "staging/income/2020"}
+    ) == {"input/enigh/2020", "staging/income/2020"}
 
     inputs = {"input/imip/preescolar", "input/imip/primaria", "input/imip/secundaria"}
     assert all(not graph[key] for key in inputs)
-    assert graph["staging/education/imip"] == inputs
+    assert graph["collection/imip"] == inputs
+    assert graph["staging/education/imip"] == {"collection/imip"}
     assert not graph["staging/education/location_corrections"]
     key = dg.AssetKey(["staging", "education", "location_decisions"])
     decisions = definitions.resolve_assets_def(key)

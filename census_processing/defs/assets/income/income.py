@@ -99,14 +99,14 @@ def collect_segregation(results: list[dict]) -> pd.DataFrame:
     },
     outs={
         "income": dg.AssetOut(
-            key=["staging", "2020", "income"],
+            key=["staging", "income", "2020"],
             metadata={
                 "schema": "staging",
                 "table": "income_2020_prepared",
             },
         ),
         "H": dg.AssetOut(
-            key="H",
+            key=["staging", "segregation", "2020"],
             metadata={
                 "schema": "staging",
                 "table": "segregation_met_zone_prepared",

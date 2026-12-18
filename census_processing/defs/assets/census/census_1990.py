@@ -8,11 +8,11 @@ import dagster as dg
 
 
 @dg.asset(
-    key=["staging", "1990", "census"],
-    ins={"census_file": dg.AssetIn(key=["input", "1990", "census"])},
+    key=["staging", "census", "1990"],
+    ins={"census_file": dg.AssetIn(key=["input", "census", "1990"])},
     io_manager_key="postgres_manager",
     metadata={"schema": "staging", "table": "census_1990"},
-    group_name="staging/1990",
+    group_name="staging/census",
 )
 def census_1990(census_file: Path) -> pd.DataFrame:
     s = census_file.read_text(encoding="latin1")

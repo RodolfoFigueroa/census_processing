@@ -8,13 +8,15 @@ import pytest
 from openpyxl import Workbook
 
 import dagster as dg
-from census_processing.defs.assets.conapo import conapo_mun_prepared
+from census_processing.ingestion.builder import build_assets
+from census_processing.ingestion.conapo import READERS
+from census_processing.input_manifest import load_manifest
 from census_processing.readers.conapo import (
     CONAPO_ARCHIVE,
     CONAPO_WORKBOOK,
     read_conapo_archive,
 )
-from tests.azure_helpers import FakeAzure, input_assets
+from tests.azure_helpers import FakeAzure
 
 HEADER = ("CLAVE", "NOM_MUN", "AÑO", "POB_MIT_MUN")
 
@@ -46,28 +48,37 @@ def write_archive(
     return path
 
 
-def test_conapo_materializes_and_reads_archive(tmp_path: Path) -> None:
-    source = write_archive(tmp_path, [(1001, "A", 1990, 10)])
+@pytest.mark.parametrize("backend", ["azure", "local"])
+def test_conapo_materializes_and_reads_archive(tmp_path: Path, backend: str) -> None:
+    directory = tmp_path / "data/input" if backend == "local" else tmp_path
+    directory.mkdir(parents=True, exist_ok=True)
+    source = write_archive(directory, [(1001, "A", 1990, 10), (1002, "B", 2020, 50)])
+    original = source.read_bytes()
     blob = f"input/{CONAPO_ARCHIVE}"
-    asset = input_assets(tmp_path, "conapo")["input/conapo"]
-    assert asset.group_names_by_key[asset.key] == "input/conapo"
-    result = dg.materialize(
-        [asset, conapo_mun_prepared],
-        resources={
-            "azure_blob_storage": FakeAzure({blob: source.read_bytes()}),
-            "postgres_manager": dg.mem_io_manager,
-        },
+    files = [file for file in load_manifest() if file.dataset == "conapo"]
+    asset, staging = build_assets(
+        files, READERS, project_root=tmp_path, backend=backend
     )
+    assert asset.key == dg.AssetKey(["input", "conapo"])
+    assert asset.group_names_by_key[asset.key] == "input/conapo"
+    resources: dict[str, object] = {"postgres_manager": dg.mem_io_manager}
+    if backend == "azure":
+        resources["azure_blob_storage"] = FakeAzure({blob: original})
+    result = dg.materialize([asset, staging], resources=resources)
     path = result.output_for_node(asset.op.name)
+    assert isinstance(path, Path)
+    assert path.is_absolute()
     assert path == tmp_path / "data" / blob
-    assert path.read_bytes() == source.read_bytes()
-    frame = result.output_for_node(conapo_mun_prepared.op.name)
+    assert path.read_bytes() == original
+    frame = result.output_for_node(staging.op.name)
     assert frame.to_dict("records") == [
-        {"cvegeo": "01001", "year": 1990, "pob_mit_mun": 10}
+        {"cvegeo": "01001", "year": 1990, "pob_mit_mun": 10},
+        {"cvegeo": "01002", "year": 2020, "pob_mit_mun": 50},
     ]
-    (event,) = result.asset_materializations_for_node(asset.op.name)
-    assert event.metadata["download_policy"].value == "if_changed"
-    assert event.metadata["verification_policy"].value == "checksum"
+    if backend == "azure":
+        (event,) = result.asset_materializations_for_node(asset.op.name)
+        assert event.metadata["download_policy"].value == "if_changed"
+        assert event.metadata["content_md5"].value
 
 
 def test_reader_preserves_population_and_all_years(tmp_path: Path) -> None:

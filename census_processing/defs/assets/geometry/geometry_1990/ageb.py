@@ -135,12 +135,12 @@ def _locality_fallbacks(
 @dg.asset(
     key=["staging", "geometry", "1990", "ageb"],
     ins={
-        "geometry_zip": dg.AssetIn(key=["input", "1990", "geometry", "ageb"]),
-        "scince_rar": dg.AssetIn(key=["input", "1990", "scince"]),
+        "geometry_zip": dg.AssetIn(key=["input", "geometry_ageb", "1990"]),
+        "scince_rar": dg.AssetIn(key=["input", "scince", "1990"]),
     },
     io_manager_key="postgres_manager",
     metadata={"schema": "staging", "table": "geometry_1990_ageb_prepared"},
-    group_name="staging/1990/geometry",
+    group_name="staging/geometry/1990",
 )
 def load_1990_ageb_geometries(geometry_zip: Path, scince_rar: Path) -> gpd.GeoDataFrame:
     """Load ZIP geometries, aligned fallbacks, and unresolved statistical IDs.

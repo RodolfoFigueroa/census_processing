@@ -61,7 +61,7 @@ sources:
         config:
           meta:
             dagster:
-              asset_key: ["staging", "1990", "census"]
+              asset_key: ["staging", "census", "1990"]
 
       - name: geometry_1990_mun_prepared
         config:
@@ -114,61 +114,61 @@ sources:
         config:
           meta:
             dagster:
-              asset_key: ["staging", "2020", "geometry", "ent"]
+              asset_key: ["staging", "geometry", "2020", "ent"]
 
       - name: geometry_2020_mun_prepared
         config:
           meta:
             dagster:
-              asset_key: ["staging", "2020", "geometry", "mun"]
+              asset_key: ["staging", "geometry", "2020", "mun"]
 
       - name: geometry_2020_loc_prepared
         config:
           meta:
             dagster:
-              asset_key: ["staging", "2020", "geometry", "loc"]
+              asset_key: ["staging", "geometry", "2020", "loc"]
 
       - name: geometry_2020_ageb_prepared
         config:
           meta:
             dagster:
-              asset_key: ["staging", "2020", "geometry", "ageb"]
+              asset_key: ["staging", "geometry", "2020", "ageb"]
 
       - name: geometry_2020_mza_prepared
         config:
           meta:
             dagster:
-              asset_key: ["staging", "2020", "geometry", "mza"]
+              asset_key: ["staging", "geometry", "2020", "mza"]
 
       - name: mg_2020_fm_prepared
         config:
           meta:
             dagster:
-              asset_key: ["staging", "2020", "mg", "fm"]
+              asset_key: ["staging", "mg", "2020", "fm"]
 
       - name: mg_2020_sip_prepared
         config:
           meta:
             dagster:
-              asset_key: ["staging", "2020", "mg", "sip"]
+              asset_key: ["staging", "mg", "2020", "sip"]
 
       - name: scince_1990_prepared
         config:
           meta:
             dagster:
-              asset_key: ["staging", "1990", "scince"]
+              asset_key: ["staging", "scince", "1990"]
 
       - name: scince_2000_prepared
         config:
           meta:
             dagster:
-              asset_key: ["staging", "2000", "scince"]
+              asset_key: ["staging", "scince", "2000"]
 
       - name: income_2020_prepared
         config:
           meta:
             dagster:
-              asset_key: ["staging", "2020", "income"]
+              asset_key: ["staging", "income", "2020"]
 
       - name: centroids_historical_prepared
         config:

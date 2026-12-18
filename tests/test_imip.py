@@ -4,31 +4,14 @@ from zipfile import ZipFile
 
 import geopandas as gpd
 import pytest
-import yaml
 from shapely import LineString, Point
 
 import dagster as dg
-from census_processing.defs.assets.education.imip import imip_prepared
+from census_processing.ingestion.builder import build_assets
+from census_processing.ingestion.education import READERS
+from census_processing.input_manifest import load_manifest
 from census_processing.readers import imip
-
-ROOT = Path(__file__).resolve().parents[1]
-
-
-def test_staging_dependencies_and_dbt_source() -> None:
-    asset = imip_prepared
-    assert asset.key.path == ["staging", "education", "imip"]
-    assert asset.is_materializable
-    assert asset.keys_by_input_name == {
-        level: dg.AssetKey(["input", "imip", level])
-        for level in ("preescolar", "primaria", "secundaria")
-    }
-    assert asset.get_io_manager_key_for_asset_key(asset.key) == "postgres_manager"
-    metadata = asset.metadata_by_key[asset.key]
-    sources = yaml.safe_load((ROOT / "dbt/models/sources.yml").read_text())["sources"]
-    (source,) = (s for s in sources if s["name"] == "census_staging")
-    assert metadata["schema"] == source["schema"] == "staging"
-    (table,) = (t for t in source["tables"] if t["name"] == metadata["table"])
-    assert table["config"]["meta"]["dagster"]["asset_key"] == asset.key.path
+from tests.azure_helpers import FakeAzure
 
 
 def _archive(tmp_path: Path, layer: str, issue: str = "") -> bytes:
@@ -85,8 +68,22 @@ def maps(tmp_path: Path) -> dict[str, Path]:
     return paths
 
 
-def test_stages_all_layers_and_preserves_review_evidence(maps: dict[str, Path]) -> None:
-    frame = imip_prepared(**maps)
+def test_stages_all_layers_and_preserves_review_evidence(
+    maps: dict[str, Path], tmp_path: Path
+) -> None:
+    files = [file for file in load_manifest() if file.dataset == "imip"]
+    assets = build_assets(files, READERS, project_root=tmp_path)
+    azure = FakeAzure({f.blob: maps[f.member].read_bytes() for f in files if f.member})
+    result = dg.materialize(
+        assets,
+        resources={"azure_blob_storage": azure, "postgres_manager": dg.mem_io_manager},
+    )
+    by_key = {a.key.to_user_string(): a for a in assets}
+    collection = by_key["collection/imip"]
+    paths = result.output_for_node(collection.op.name)
+    assert paths == {f.member: tmp_path / f.destination for f in files}
+    assert len(set(paths.values())) == 3
+    frame = result.output_for_node(by_key["staging/education/imip"].op.name)
     assert isinstance(frame, gpd.GeoDataFrame)
     assert frame.crs is not None
     assert frame.crs.to_epsg() == 6372
@@ -114,14 +111,26 @@ def test_stages_all_layers_and_preserves_review_evidence(maps: dict[str, Path]) 
     assert point.y == pytest.approx(2179814.270, abs=0.01)
 
 
+def test_rejects_stale_collection(tmp_path: Path) -> None:
+    files = [file for file in load_manifest() if file.dataset == "imip"]
+    assets = build_assets(files, READERS, project_root=tmp_path)
+    staging = next(a for a in assets if a.key.path[0] == "staging")
+    with pytest.raises(ValueError, match=r"missing.*primaria.*unexpected.*other"):
+        staging(
+            archives={"preescolar": tmp_path, "secundaria": tmp_path, "other": tmp_path}
+        )
+    with pytest.raises(ValueError, match="distinct school archives"):
+        staging(archives=dict.fromkeys(imip.LEVELS, tmp_path / "same.zip"))
+
+
 def test_missing_and_corrupt_archives_fail_before_output(maps: dict[str, Path]) -> None:
     path = maps["secundaria"]
     path.unlink()
     with pytest.raises(FileNotFoundError, match=r"points\.zip"):
-        imip_prepared(**maps)
+        imip.read_imip(maps)
     path.write_bytes(b"corrupt")
     with pytest.raises(ValueError, match=r"points\.zip: File is not a zip file"):
-        imip_prepared(**maps)
+        imip.read_imip(maps)
 
 
 def test_mixed_editions_fail_before_output(
@@ -129,7 +138,7 @@ def test_mixed_editions_fail_before_output(
 ) -> None:
     maps["primaria"].write_bytes(_archive(tmp_path, "Primarias_2024-2025"))
     with pytest.raises(ValueError, match="Mixed IMIP"):
-        imip_prepared(**maps)
+        imip.read_imip(maps)
 
 
 @pytest.mark.parametrize("layer", ["Primarias", "Secundarias_2025-2026"])

@@ -25,10 +25,10 @@ def scince_1990_2000_factory(
     year: Literal[1990, 2000], load_scince_op: dg.OpDefinition
 ) -> dg.AssetsDefinition:
     @dg.graph_asset(
-        key=["staging", str(year), "scince"],
-        ins={"scince_archive": dg.AssetIn(key=["input", str(year), "scince"])},
+        key=["staging", "scince", str(year)],
+        ins={"scince_archive": dg.AssetIn(key=["input", "scince", str(year)])},
         metadata={"schema": "staging", "table": f"scince_{year}_prepared"},
-        group_name=f"staging/{year}",
+        group_name="staging/scince",
     )
     def _asset(scince_archive: Path) -> pd.DataFrame:
         return concat_and_clean_scince_dataframes(load_scince_op(scince_archive))

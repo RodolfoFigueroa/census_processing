@@ -3,7 +3,7 @@
 import re
 import warnings
 import zlib
-from collections.abc import Generator
+from collections.abc import Generator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -88,13 +88,8 @@ def _encoding(raw: bytes) -> str:
             raise _InvalidLayerError(msg)
 
 
-def _inspect(directory: Path, layer: Layer, state: str) -> _Source:
+def _inspect(path: Path, layer: Layer, state: str) -> _Source:
     with _diagnostics(state, layer):
-        paths = list(directory.glob(f"{state}_*.zip"))
-        if len(paths) != 1:
-            msg = f"Expected one state ZIP, found {len(paths)}"
-            raise _InvalidLayerError(msg)
-        path = paths[0]
         stem = f"{path.stem}/{state}{layer}"
         with ZipFile(path) as archive:
             members = [
@@ -298,21 +293,19 @@ def _read(source: _Source) -> Generator[gpd.GeoDataFrame]:
             raise _InvalidLayerError(msg)
 
 
-def read_mg_state(
-    geometry_dir: Path, layer: Layer, state: str
-) -> Generator[gpd.GeoDataFrame]:
+def read_mg_state(path: Path, layer: Layer, state: str) -> Generator[gpd.GeoDataFrame]:
     """Read a single state offline with the same validation used by staging."""
     if state not in _STATES:
         msg = "State must be a code from 01 to 32"
         raise ValueError(msg)
-    yield from _read(_inspect(geometry_dir, layer, state))
+    yield from _read(_inspect(path, layer, state))
 
 
-def mg_batches(geometry_dir: Path, layer: Layer) -> FrameBatches:
+def mg_batches(paths: Mapping[str, Path], layer: Layer) -> FrameBatches:
     """Inventory all states before the first yield on every load attempt."""
 
     def open_batches() -> Generator[gpd.GeoDataFrame]:
-        sources = [_inspect(geometry_dir, layer, state) for state in _STATES]
+        sources = [_inspect(path, layer, state) for state, path in paths.items()]
         for source in sources:
             yield from _read(source)
 

@@ -7,16 +7,6 @@ import dagster as dg
 from census_processing.readers.centros_trabajo import read_catalogue
 
 
-@dg.asset(
-    key=["staging", "education", "centros_trabajo"],
-    ins={
-        "catalogue_2024": dg.AssetIn(key=["input", "sep", "catalogue", "2024"]),
-        "catalogue_2025": dg.AssetIn(key=["input", "sep", "catalogue", "2025"]),
-    },
-    io_manager_key="postgres_manager",
-    metadata={"schema": "staging", "table": "sep_centros_trabajo_prepared"},
-    group_name="staging/education",
-)
 def sep_centros_trabajo_prepared(
     catalogue_2024: Path, catalogue_2025: Path
 ) -> gpd.GeoDataFrame:

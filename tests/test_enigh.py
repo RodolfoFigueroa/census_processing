@@ -9,9 +9,11 @@ import pytest
 from shapely.geometry import Point
 
 import dagster as dg
-from census_processing.defs.assets.income.income import income
 from census_processing.defs.assets.income.survey import extract_enigh_census
-from tests.azure_helpers import FakeAzure, input_assets
+from census_processing.ingestion.builder import build_assets
+from census_processing.ingestion.single import READERS
+from census_processing.input_manifest import DEFAULT_MANIFEST, load_manifest
+from tests.azure_helpers import FakeAzure
 
 BLOBS = {
     "2018": "input/enigh/conjunto_de_datos_enigh_2018_ns_csv.zip",
@@ -20,19 +22,69 @@ BLOBS = {
 }
 
 
-@pytest.mark.parametrize(("year", "blob"), BLOBS.items())
-def test_independent_editions(tmp_path: Path, year: str, blob: str) -> None:
-    editions = input_assets(tmp_path, "enigh")
-    asset = editions[f"input/enigh/{year}"]
-    assert asset.group_names_by_key[asset.key] == "input/enigh"
+def enigh_assets(
+    tmp_path: Path, manifest: Path = DEFAULT_MANIFEST
+) -> list[dg.AssetsDefinition]:
+    files = tuple(file for file in load_manifest(manifest) if file.dataset == "enigh")
+    return build_assets(files, READERS, project_root=tmp_path, manifest_path=manifest)
+
+
+def test_independent_editions(tmp_path: Path) -> None:
+    *editions, income = enigh_assets(tmp_path)
+    assert {asset.key.to_user_string() for asset in editions} == {
+        f"input/enigh/{year}" for year in BLOBS
+    }
+    assert income.keys == {
+        dg.AssetKey(["staging", "income", "2020"]),
+        dg.AssetKey(["staging", "segregation", "2020"]),
+    }
     result = dg.materialize(
-        list(editions.values()),
-        resources={"azure_blob_storage": FakeAzure({blob: b"zip"})},
-        selection=[asset.key],
+        editions,
+        resources={
+            "azure_blob_storage": FakeAzure(
+                {blob: blob.encode() for blob in BLOBS.values()}
+            )
+        },
     )
-    path = result.output_for_node(asset.op.name)
-    assert path == tmp_path / "data" / blob
-    assert path.read_bytes() == b"zip"
+    for asset in editions:
+        assert asset.group_names_by_key[asset.key] == "input/enigh"
+        blob = BLOBS[asset.key.path[-1]]
+        path = result.output_for_node(asset.op.name)
+        assert path.is_absolute()
+        assert path == tmp_path / "data" / blob
+        assert path.read_bytes() == blob.encode()
+
+
+def test_later_survey_does_not_change_income(tmp_path: Path) -> None:
+    manifest = tmp_path / "inputs.toml"
+    extra = """
+[datasets.enigh.editions.2024]
+source_url = "unknown"
+file = "enigh/new.zip"
+"""
+    manifest.write_text(DEFAULT_MANIFEST.read_text() + extra)
+    *editions, income = enigh_assets(tmp_path, manifest)
+    assert {asset.key.to_user_string() for asset in editions} == {
+        "input/enigh/2018",
+        "input/enigh/2020",
+        "input/enigh/2022",
+        "input/enigh/2024",
+    }
+    for key in income.keys:
+        assert {dep.to_user_string() for dep in income.asset_deps[key]} == {
+            "input/enigh/2020",
+            "census/2020/ageb",
+            "geometry/2020/ageb",
+            "census/2020/mun",
+            "geo_unit/2020/mun",
+            "metropoli/2020",
+        }
+
+    manifest.write_text(manifest.read_text() + 'reader = "enigh"\n')
+    with pytest.raises(
+        ValueError, match=r"input/enigh/2024.*requires input/enigh/2020"
+    ):
+        enigh_assets(tmp_path, manifest)
 
 
 def survey_zip(*, missing: str | None = None) -> bytes:
@@ -115,12 +167,16 @@ def read_sql(
 
 @pytest.mark.parametrize(
     "outputs",
-    [{"staging/2020/income"}, {"H"}, {"staging/2020/income", "H"}],
+    [
+        {"staging/income/2020"},
+        {"staging/segregation/2020"},
+        {"staging/income/2020", "staging/segregation/2020"},
+    ],
 )
 def test_income_by_zone(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, outputs: set[str]
 ) -> None:
-    editions = input_assets(tmp_path, "enigh")
+    *editions, income = enigh_assets(tmp_path)
     monkeypatch.setattr(pd, "read_sql", read_sql)
     monkeypatch.setattr(
         gpd,
@@ -130,7 +186,7 @@ def test_income_by_zone(
         ),
     )
     result = dg.materialize(
-        [*editions.values(), income],
+        [*editions, income],
         resources={
             "azure_blob_storage": FakeAzure({BLOBS["2020"]: survey_zip()}),
             "postgres_resource": MagicMock(),
@@ -161,21 +217,21 @@ def test_income_by_zone(
         assert actual["Ingreso_orig"].tolist() == incomes
         assert actual["Ingreso"].tolist() == [1, 2, 3, 4, 5]
 
-    if "staging/2020/income" in outputs:
+    if "staging/income/2020" in outputs:
         output = result.output_for_node("income", "income").set_index("cvegeo")
         assert output["income_pc"].to_dict() == {"A": 30, "B": 700}
         assert output["income"].to_dict() == {"A": 900, "B": 21000}
-    if "H" in outputs:
+    if "staging/segregation/2020" in outputs:
         segregation = result.output_for_node("income", "H").set_index("cve_met")
         assert segregation["H"].to_dict() == {"A": 0, "B": 0}
     for key in income.keys:
         assert income.get_io_manager_key_for_asset_key(key) == "postgres_manager"
     assert income.metadata_by_key == {
-        dg.AssetKey(["staging", "2020", "income"]): {
+        dg.AssetKey(["staging", "income", "2020"]): {
             "schema": "staging",
             "table": "income_2020_prepared",
         },
-        dg.AssetKey("H"): {
+        dg.AssetKey(["staging", "segregation", "2020"]): {
             "schema": "staging",
             "table": "segregation_met_zone_prepared",
         },

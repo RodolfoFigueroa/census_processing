@@ -20,10 +20,10 @@ def geometry_2010_factory(
 ) -> dg.AssetsDefinition:
     @dg.asset(
         key=["staging", "geometry", "2010", level],
-        ins={"geometry_zip": dg.AssetIn(key=["input", "2010", "geometry"])},
+        ins={"geometry_zip": dg.AssetIn(key=["input", "geometry", "2010"])},
         io_manager_key="postgres_manager",
         metadata={"schema": "staging", "table": f"geometry_2010_{level}_prepared"},
-        group_name="staging/2010/geometry",
+        group_name="staging/geometry/2010",
     )
     def _op(geometry_zip: Path) -> gpd.GeoDataFrame:
         with (

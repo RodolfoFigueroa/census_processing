@@ -1,8 +1,12 @@
+from pathlib import Path
+
 import pytest
 import yaml
 
 import dagster as dg
-from census_processing.defs.assets.conapo import conapo_mun_prepared
+from census_processing.ingestion.builder import build_assets
+from census_processing.ingestion.conapo import READERS
+from census_processing.input_manifest import load_manifest
 from tests.sql_helpers import DBT, render_sql, sqlite_database
 
 
@@ -21,29 +25,17 @@ def test_conapo_does_not_create_finer_geographies(level: str) -> None:
     assert "conapo" not in sql
 
 
-def test_conapo_source_and_azure_dependencies() -> None:
+def test_conapo_source_and_azure_dependencies(tmp_path: Path) -> None:
     source = yaml.safe_load((DBT / "models/sources.yml").read_text())["sources"][0]
-    asset = conapo_mun_prepared
+    files = [file for file in load_manifest() if file.dataset == "conapo"]
+    acquisition, asset = build_assets(files, READERS, project_root=tmp_path)
+    assert acquisition.key == dg.AssetKey(["input", "conapo"])
+    assert asset.keys_by_input_name == {"archive": acquisition.key}
     metadata = asset.metadata_by_key[asset.key]
+    assert metadata["table"] == "conapo_mun_prepared"
     table = next(t for t in source["tables"] if t["name"] == metadata["table"])
     assert source["schema"] == metadata["schema"] == "staging"
     assert dg.AssetKey(table["config"]["meta"]["dagster"]["asset_key"]) == asset.key
-    component = yaml.safe_load(
-        (
-            DBT.parent / "census_processing/defs/components/conapo/component.yaml"
-        ).read_text()
-    )
-    assert (
-        component["type"]
-        == "cfc_dagster_utils.components.azure.AzureBlobInputComponent"
-    )
-    assert component["attributes"] == {
-        "key": "input/conapo",
-        "container": "census-processing",
-        "blob": "input/00_Republica_mexicana.zip",
-        "destination": "data/input/00_Republica_mexicana.zip",
-    }
-    assert asset.keys_by_input_name == {"archive": dg.AssetKey(["input", "conapo"])}
     assert asset.get_io_manager_key_for_asset_key(asset.key) == "postgres_manager"
 
 
